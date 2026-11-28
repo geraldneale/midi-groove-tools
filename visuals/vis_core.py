@@ -329,7 +329,7 @@ DEFAULT_OUTPUT = {"width": 1920, "height": 1080, "preview_width": 1280,
                   "colorize_low": 0.15, "colorize_high": 0.85, "keep_white": 0.92,
                   "original_bars": 4, "original_fade_bars": 2, "turn_from_start": [], "never_mirror": [], "blackout": [], "blackout_on": "snare", "blackout_fill": "lines",
                   "blackout_every": 4, "blackout_fade_beats": 1.0, "blackout_share": 0.34,
-                  "twist_chance": 16, "generate": True}
+                  "twist_chance": 0, "generate": True}
 DEFAULT_SHUFFLE = {"enabled": True, "note": 60, "skip_note": 61, "clips": "clips", "art": "art",
                    "image_bars": 16, "max_clip_bars": 16, "skip_fade_beats": 1.0, "eye_chance": 10,
                    "eye_first_chance": 2, "eye_first_times": 3}
