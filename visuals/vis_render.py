@@ -549,7 +549,9 @@ class Show:
         layer.mask.filter = (moderngl.NEAREST, moderngl.NEAREST)
         layer.mask.repeat_x = layer.mask.repeat_y = False
         n = int(ranks.max())
-        layer.fill = tuple(float(v) / 255.0 for v in ground_color(layer.src.frame))
+        fill = str(self.show.output["blackout_fill"]).lower()
+        layer.fill = (tuple(float(v) / 255.0 for v in ground_color(layer.src.frame)) if fill == "background"
+                      else (1.0, 1.0, 1.0) if fill == "white" else (0.0, 0.0, 0.0))
         layer.blackout = [0, -1e9, n, blackout_window(n, float(self.show.output["blackout_share"]))]  # hits, last hit time
 
     def blackout_hits(self, now):
