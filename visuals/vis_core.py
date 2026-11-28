@@ -190,6 +190,26 @@ def turns_from_start(path, prefixes):
     return any(name.startswith(str(p).lower()) for p in prefixes)
 
 
+def blackout_dark(progress, rank, n, window):
+    """How dark (0 to 1) the cell with this rank is. progress counts drum hits, with the
+    fraction of the newest hit's quick fade; cells darken in rank order, and once `window`
+    are dark each new hit darkens the next and relights the oldest, round and round the
+    n cells. The shader does the same sum."""
+    if rank < 1 or progress <= 0 or n < 1:
+        return 0.0
+    x = progress - rank + 1.0
+    if x < 0:
+        return 0.0
+    x = x % n
+    ease = lambda t: (lambda c: c * c * (3 - 2 * c))(min(1.0, max(0.0, t)))
+    return ease(x) * (1.0 - ease(x - window))
+
+
+def blackout_window(n, share):
+    """How many cells are dark at once: about share of them, at least 1, and never all."""
+    return max(1, min(n - 1, round(n * share))) if n > 1 else 1
+
+
 def turn_in(beats_since, hold_bars, fade_bars):
     """How far a new picture's colors may turn (0 to 1): it shows in its original colors for
     hold_bars, then the turning eases in over fade_bars. None (no start known) turns fully."""
@@ -275,8 +295,8 @@ DEFAULT_OUTPUT = {"width": 1920, "height": 1080, "preview_width": 1280,
                   "medium_pulse_chance": 8, "medium_pulse_size": 2.0,
                   "colorize": True, "colorize_saturation": 0.8, "colorize_hue": 0.62, "colorize_span": 0.55,
                   "colorize_low": 0.15, "colorize_high": 0.85, "keep_white": 0.92,
-                  "original_bars": 4, "original_fade_bars": 2, "turn_from_start": [], "blackout": [], "blackout_bars": 2,
-                  "blackout_share": 0.34,
+                  "original_bars": 4, "original_fade_bars": 2, "turn_from_start": [], "blackout": [], "blackout_on": "snare",
+                  "blackout_every": 1, "blackout_fade_beats": 0.25, "blackout_share": 0.34,
                   "twist_chance": 16, "generate": True}
 DEFAULT_SHUFFLE = {"enabled": True, "note": 60, "skip_note": 61, "clips": "clips", "art": "art",
                    "image_bars": 16, "max_clip_bars": 16, "skip_fade_beats": 1.0, "eye_chance": 10,

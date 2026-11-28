@@ -560,6 +560,21 @@ class TestBlackout(unittest.TestCase):
         self.assertEqual(int(ranks[:90].max()), 0)                 # the background is left alone
         self.assertEqual(int(ranks[110 + 42, 160 + 97 * 5 + 43]), 0)    # a cell that's already black stays out
 
+    def test_each_hit_darkens_the_next_cell_and_relights_the_oldest(self):
+        from vis_core import blackout_dark, blackout_window
+        n = 9
+        w = blackout_window(n, 0.34)
+        self.assertEqual(w, 3)
+        dark_after = lambda hits: [r for r in range(1, n + 1) if blackout_dark(hits, r, n, w) > 0.99]
+        self.assertEqual(dark_after(0), [])
+        self.assertEqual(dark_after(1), [1])              # first snare: cell 1 dark
+        self.assertEqual(dark_after(3), [1, 2, 3])        # a third dark
+        self.assertEqual(dark_after(4), [2, 3, 4])        # then one on, the oldest back
+        self.assertEqual(dark_after(10), [1, 8, 9])       # round the cycle: 8, 9, then 1 again
+        self.assertEqual(dark_after(12), [1, 2, 3])       # and round again
+        self.assertAlmostEqual(blackout_dark(0.5, 1, n, w), 0.5)   # halfway through the quick fade
+        self.assertEqual((blackout_window(2, 0.34), blackout_window(1, 0.34), blackout_window(30, 0.34)), (1, 1, 10))
+
     def test_nothing_to_find_in_a_plain_picture(self):
         import numpy as np
         import vis_media as vm

@@ -28,7 +28,8 @@ import rtmidi
 
 from vis_core import (FRACTAL_KINDS, GENERATED_KINDS, PALETTES, TEXT_KINDS, Item, MidiState,
                       beat_pulse, decay, dive_zoom, generated_item, julia_c,
-                      layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in, eye_view, turns_from_start)
+                      layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in, eye_view, turns_from_start,
+                      blackout_window)
 from vis_color import OKHSL_GLSL
 from vis_eyes import EyeFinder, box_from_clicks
 from vis_media import ArraySource, ClipPool, ClipSource, ImageSource, blackout_ranks, is_colorless
@@ -48,7 +49,7 @@ uniform sampler2D tex_cur;
 uniform sampler2D tex_prev;
 uniform sampler2D tex_fb;
 uniform sampler2D mask_cur, mask_prev;   // blackout: which cell goes dark when (0 = stays lit)
-uniform float black_cur, black_prev;     // blackout progress, in cells (0 = none dark yet)
+uniform vec3 black_cur, black_prev;      // blackout: progress in drum hits, cells in the cycle, cells dark at once
 uniform mat2 fit_cur;   // screen offset -> texture offset (fit, mirror, turn)
 uniform mat2 fit_prev;
 uniform vec2 at_cur, at_prev;   // texture point at the screen centre (0.5, 0.5 unless zooming to eyes)
@@ -103,10 +104,13 @@ vec3 layer(sampler2D t, mat2 fit, vec2 at, vec2 p, float split) {
     return vec3(texture(t, q + o).r, texture(t, q).g, texture(t, q - o).b) * inside.x * inside.y;
 }
 
-float dark(sampler2D m, mat2 fit, vec2 at, vec2 p, float progress) {
-    float rank = texture(m, fit * (p - 0.5) + at).r * 255.0;
-    if (rank < 0.5 || progress <= 0.0) return 0.0;
-    return smoothstep(0.0, 1.0, clamp(progress - rank + 1.0, 0.0, 1.0));
+float dark(sampler2D m, mat2 fit, vec2 at, vec2 p, vec3 bl) {   // same sum as blackout_dark
+    float rank = floor(texture(m, fit * (p - 0.5) + at).r * 255.0 + 0.5);
+    if (rank < 0.5 || bl.x <= 0.0 || bl.y < 1.0) return 0.0;
+    float x = bl.x - rank + 1.0;
+    if (x < 0.0) return 0.0;
+    x = mod(x, bl.y);
+    return smoothstep(0.0, 1.0, clamp(x, 0.0, 1.0)) * (1.0 - smoothstep(0.0, 1.0, clamp(x - bl.z, 0.0, 1.0)));
 }
 
 void main() {
@@ -429,6 +433,7 @@ class Show:
         self.black = Layer(self.ctx, ArraySource.solid())
         self.no_mask = self.ctx.texture((1, 1), 1, b"\x00")
         self.blackout_cache = {}
+        self.blackout_seen, self.blackout_count = -1e9, 0
         self.t0 = time.monotonic()
         self.fallback = self.black
         if o["fallback"] and o["fallback"].exists():
@@ -533,7 +538,7 @@ class Show:
         """Cells of this picture fade to black one by one (see blackout_ranks)."""
         key = str(item.path)
         if key not in self.blackout_cache:
-            ranks = blackout_ranks(layer.src.frame, float(self.show.output["blackout_share"]), self.rng)
+            ranks = blackout_ranks(layer.src.frame, 1.0, self.rng)  # every cell, in a random order
             self.blackout_cache[key] = ranks
         ranks = self.blackout_cache[key]
         if ranks is None:
@@ -542,7 +547,24 @@ class Show:
         layer.mask = self.ctx.texture((w, h), 1, np.ascontiguousarray(ranks).tobytes())
         layer.mask.filter = (moderngl.NEAREST, moderngl.NEAREST)
         layer.mask.repeat_x = layer.mask.repeat_y = False
-        layer.black_from = self.beat_clock
+        n = int(ranks.max())
+        layer.blackout = [0, -1e9, n, blackout_window(n, float(self.show.output["blackout_share"]))]  # hits, last hit time
+
+    def blackout_hits(self, now):
+        """Count the drum hits that move the blackout on, for the pictures on screen."""
+        o = self.show.output
+        hit = dict(zip(("kick", "snare", "hat"), self.state.hits())).get(str(o["blackout_on"]))
+        if hit is None or hit.t <= self.blackout_seen:
+            return
+        self.blackout_seen = hit.t
+        self.blackout_count += 1
+        if self.blackout_count % max(1, int(o["blackout_every"])):
+            return
+        for layer in (self.cur, self.prev):
+            bl = getattr(layer, "blackout", None)
+            if bl is not None:
+                bl[0] += 1
+                bl[1] = now
 
     def decide_colorize(self, layer, item):
         """Black and white pictures and clips get colored by lightness: the piece's own colorize
@@ -694,15 +716,17 @@ class Show:
         a.tex.use(0)
         b.tex.use(1)
         self.out_tex[1 - self.ping].use(2)
-        per_cell = 4.0 * max(0.25, float(o["blackout_bars"]))
+        self.blackout_hits(now)
+        fade_s = max(0.01, float(o["blackout_fade_beats"]) * 60.0 / max(self.state.bpm, 1.0))
         for unit, (which, layer) in ((3, ("cur", a)), (4, ("prev", b))):
             mask = getattr(layer, "mask", None)
             (mask or self.no_mask).use(unit)
             set_u(p, "mask_" + which, unit)
-            start = getattr(layer, "black_from", None)
-            # the first cell starts going dark after one step, then one more every step
-            set_u(p, "black_" + which, 0.0 if mask is None or start is None
-                  else max(0.0, (self.beat_clock - start) / per_cell - 1.0))
+            bl = getattr(layer, "blackout", None)
+            if mask is None or bl is None or bl[0] == 0:
+                set_u(p, "black_" + which, (0.0, 0.0, 1.0))
+            else:  # each hit darkens the next cell, with a quick fade
+                set_u(p, "black_" + which, (bl[0] - 1 + min(1.0, (now - bl[1]) / fade_s), float(bl[2]), float(bl[3])))
         set_u(p, "tex_cur", 0)
         set_u(p, "tex_prev", 1)
         set_u(p, "tex_fb", 2)
