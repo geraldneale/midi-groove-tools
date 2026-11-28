@@ -225,6 +225,14 @@ def blackout_window(n, share):
     return max(1, min(n - 1, round(n * share))) if n > 1 else 1
 
 
+def dance_flipped(beats, every):
+    """For a dancing picture: mirrored or not right now. It flips left to right on the beat,
+    every `every` beats (2: back and forth every half bar), so a figure seems to step."""
+    if every <= 0:
+        return False
+    return int(beats // every) % 2 == 1
+
+
 def turn_in(beats_since, hold_bars, fade_bars):
     """How far a new picture's colors may turn (0 to 1): it shows in its original colors for
     hold_bars, then the turning eases in over fade_bars. None (no start known) turns fully."""
@@ -323,7 +331,7 @@ DEFAULT_OUTPUT = {"width": 1920, "height": 1080, "preview_width": 1280,
                   "medium_pulse_chance": 8, "medium_pulse_size": 2.0,
                   "colorize": True, "colorize_saturation": 0.8, "colorize_hue": 0.62, "colorize_span": 0.55,
                   "colorize_low": 0.15, "colorize_high": 0.85, "keep_white": 0.92,
-                  "original_bars": 4, "original_fade_bars": 2, "turn_from_start": [], "never_mirror": [], "blackout": [], "blackout_on": "snare", "blackout_fill": "lines",
+                  "original_bars": 4, "original_fade_bars": 2, "turn_from_start": [], "dance": [], "dance_beats": 2, "never_mirror": [], "blackout": [], "blackout_on": "snare", "blackout_fill": "lines",
                   "blackout_every": 4, "blackout_fade_beats": 1.0, "blackout_share": 0.34,
                   "twist_chance": 0, "generate": True}
 DEFAULT_SHUFFLE = {"enabled": True, "note": 60, "skip_note": 61, "clips": "clips", "art": "art",

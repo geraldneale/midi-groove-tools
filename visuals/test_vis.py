@@ -352,6 +352,12 @@ class TestSurprises(unittest.TestCase):
         import vis_core
         self.assertEqual((vis_core.DEFAULT_OUTPUT["original_bars"], vis_core.DEFAULT_OUTPUT["original_fade_bars"]), (4, 2))
 
+    def test_dancing_picture_flips_on_the_beat(self):
+        from vis_core import dance_flipped
+        self.assertEqual([dance_flipped(b, 2) for b in (0, 1.9, 2, 3.9, 4, 6.5)], [False, False, True, True, False, True])
+        self.assertTrue(dance_flipped(4.0, 4))
+        self.assertFalse(dance_flipped(7.0, 0))                 # 0: never flips
+
     def test_pick_twist(self):
         import random
         rng = random.Random(6)
