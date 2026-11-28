@@ -343,6 +343,12 @@ class TestSurprises(unittest.TestCase):
         self.assertEqual(turn_in(24.0, 4, 2), 1.0)         # fully turning after 6 bars
         self.assertEqual(turn_in(None, 4, 2), 1.0)         # no start known: turns as before
         self.assertEqual(turn_in(8.0, 0, 0), 1.0)          # 0 and 0: turns from the start
+        from vis_core import turns_from_start
+        self.assertTrue(turns_from_start(Path("art/lozenge_05.png"), ["lozenge_"]))   # listed: turns at once
+        self.assertTrue(turns_from_start(Path("art/Lozenge_05.png"), ["lozenge_"]))   # any case
+        self.assertFalse(turns_from_start(Path("art/mondrian5.png"), ["lozenge_"]))
+        self.assertFalse(turns_from_start(None, ["lozenge_"]))
+        self.assertFalse(turns_from_start(Path("art/lozenge_05.png"), []))
         import vis_core
         self.assertEqual((vis_core.DEFAULT_OUTPUT["original_bars"], vis_core.DEFAULT_OUTPUT["original_fade_bars"]), (4, 2))
 

@@ -28,7 +28,7 @@ import rtmidi
 
 from vis_core import (FRACTAL_KINDS, GENERATED_KINDS, PALETTES, TEXT_KINDS, Item, MidiState,
                       beat_pulse, decay, dive_zoom, generated_item, julia_c,
-                      layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in, eye_view)
+                      layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in, eye_view, turns_from_start)
 from vis_color import OKHSL_GLSL
 from vis_eyes import EyeFinder, box_from_clicks
 from vis_media import ArraySource, ClipPool, ClipSource, ImageSource, is_colorless
@@ -500,8 +500,9 @@ class Show:
             print(f"trigger failed for note {item.note}: {e}", file=sys.stderr)
             return
         self.decide_colorize(layer, item)
-        if type(layer) is Layer and item is not None:  # pictures and clips open in their own colors
-            layer.born = self.beat_clock
+        if type(layer) is Layer and item is not None:  # pictures and clips open in their own colors,
+            if not turns_from_start(item.path, self.show.output["turn_from_start"]):  # unless listed
+                layer.born = self.beat_clock
         if item is not None and item.twist:
             layer.turns, layer.mirrored = pick_twist(self.rng, int(self.show.output["twist_chance"]), item.twist)
         if self.prev is not None:

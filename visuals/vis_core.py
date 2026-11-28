@@ -181,6 +181,15 @@ def beat_pulse(beats, sharpness=6.0):
 TWISTS = ((0, True),)  # a left to right mirror only: upside down and sideways rarely work
 
 
+def turns_from_start(path, prefixes):
+    """True for a picture whose file name starts with one of prefixes (e.g. "lozenge_"):
+    its own colors aren't the point, so it starts turning at once instead of holding them."""
+    if path is None:
+        return False
+    name = getattr(path, "name", str(path)).lower()
+    return any(name.startswith(str(p).lower()) for p in prefixes)
+
+
 def turn_in(beats_since, hold_bars, fade_bars):
     """How far a new picture's colors may turn (0 to 1): it shows in its original colors for
     hold_bars, then the turning eases in over fade_bars. None (no start known) turns fully."""
@@ -266,7 +275,7 @@ DEFAULT_OUTPUT = {"width": 1920, "height": 1080, "preview_width": 1280,
                   "medium_pulse_chance": 8, "medium_pulse_size": 2.0,
                   "colorize": True, "colorize_saturation": 0.8, "colorize_hue": 0.62, "colorize_span": 0.55,
                   "colorize_low": 0.15, "colorize_high": 0.85, "keep_white": 0.92,
-                  "original_bars": 4, "original_fade_bars": 2,
+                  "original_bars": 4, "original_fade_bars": 2, "turn_from_start": [],
                   "twist_chance": 16, "generate": True}
 DEFAULT_SHUFFLE = {"enabled": True, "note": 60, "skip_note": 61, "clips": "clips", "art": "art",
                    "image_bars": 16, "max_clip_bars": 16, "skip_fade_beats": 1.0, "eye_chance": 10,
