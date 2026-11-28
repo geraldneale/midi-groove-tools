@@ -25,6 +25,9 @@ mirror_bars = 12        # color mirroring: bars for the true hues to travel once
 original_bars = 4       # a new picture shows its original colors this many bars before they start turning
 original_fade_bars = 2  # then the turning eases in over this many bars
 turn_from_start = ["lozenge_"]  # pictures whose names start like this turn colors at once
+blackout = ["lozenge_"]  # pictures whose names start like this have cells fade to black one by one
+blackout_bars = 2        # a new cell every 2 bars, each fading over 2 bars
+blackout_share = 0.34    # until about a third of the cells are dark
 keep_white = 0.92       # near whites (this light or lighter) keep their own look while colors turn; 0 = off
 fit = "contain"         # contain = whole piece with black around it; cover = fill the frame, cropping
 

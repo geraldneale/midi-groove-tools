@@ -538,6 +538,34 @@ class TestFakeMPC(unittest.TestCase):
                 fake_mpc.scene_plan(bad, 16)
 
 
+class TestBlackout(unittest.TestCase):
+    def test_finds_cells_between_lines_and_picks_a_third(self):
+        import random
+        import numpy as np
+        import vis_media as vm
+        img = np.full((600, 900, 3), 255, np.uint8)               # white background round the piece
+        img[100:500, 150:750] = (40, 40, 40)                       # the piece, all lines at first
+        colors = [(200, 60, 60), (60, 160, 220), (230, 180, 40), (90, 200, 120), (180, 90, 220), (0, 0, 0)]
+        k = 0
+        for y0 in range(110, 490, 95):                             # 4 rows x 6 columns of cells
+            for x0 in range(160, 740, 97):
+                img[y0:y0 + 85, x0:x0 + 87] = colors[k % 6]
+                k += 1
+        ranks = vm.blackout_ranks(img, share=0.34, rng=random.Random(3))
+        self.assertIsNotNone(ranks)
+        self.assertEqual(ranks.shape, img.shape[:2])
+        n_cells = 24 - 4                                           # the black cells don't count
+        self.assertEqual(int(ranks.max()), round(n_cells * 0.34))  # a third of them, in order 1, 2, 3 ...
+        self.assertEqual(sorted(set(ranks.ravel().tolist())), list(range(0, int(ranks.max()) + 1)))
+        self.assertEqual(int(ranks[:90].max()), 0)                 # the background is left alone
+        self.assertEqual(int(ranks[110 + 42, 160 + 97 * 5 + 43]), 0)    # a cell that's already black stays out
+
+    def test_nothing_to_find_in_a_plain_picture(self):
+        import numpy as np
+        import vis_media as vm
+        self.assertIsNone(vm.blackout_ranks(np.full((200, 300, 3), 120, np.uint8)))
+
+
 class TestEyeZoom(unittest.TestCase):
     def test_pair_must_be_two_level_eyes_one_each_side(self):
         import vis_eyes as ve

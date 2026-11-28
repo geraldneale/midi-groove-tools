@@ -30,6 +30,52 @@ def is_colorless(frame, limit=12, share=98):
     return float(np.percentile(chroma, share)) <= limit
 
 
+def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
+    """For the blackout: find the flat cells of a picture (areas of steady color between
+    lines, like a Mondrian grid) and pick about `share` of them, in random order. Returns a
+    uint8 array the size of frame: 0 for pixels that stay lit, 1, 2, 3 ... for the cell that
+    goes dark first, second, third. None if no cells are found (or OpenCV is missing).
+    Cells touching the picture's edge (the background) are left alone."""
+    import random as _random
+    if cv2 is None:
+        return None
+    rng = rng or _random.Random()
+    f = np.asarray(frame)
+    h, w = f.shape[:2]
+    k = min(1.0, max_side / max(h, w))
+    small = cv2.resize(f, (max(1, int(w * k)), max(1, int(h * k))), interpolation=cv2.INTER_AREA) if k < 1 else f
+    lab = cv2.cvtColor(small, cv2.COLOR_RGB2LAB).astype(np.float32)
+    gx = cv2.Sobel(lab, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(lab, cv2.CV_32F, 0, 1, ksize=3)
+    edge = np.sqrt((gx ** 2 + gy ** 2).sum(axis=2))
+    flat = (edge < 40).astype(np.uint8)          # inside a cell: color changes only slowly
+    flat = cv2.erode(flat, np.ones((3, 3), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(flat, connectivity=4)
+    sh, sw = flat.shape
+    min_area = sh * sw * 0.0008
+    ok = []
+    for i in range(1, n):
+        x, y, cw, ch, area = stats[i]
+        if area < min_area or x == 0 or y == 0 or x + cw >= sw or y + ch >= sh:
+            continue  # specks, and the background round the piece
+        mean = small[labels == i].mean(axis=0)
+        if mean.max() < 30:
+            continue  # already black
+        ok.append(i)
+    if not ok:
+        return None
+    rng.shuffle(ok)
+    pick = ok[:max(1, round(len(ok) * share))]
+    ranks = np.zeros(n, np.uint8)
+    for r, i in enumerate(pick[:255], 1):
+        ranks[i] = r
+    out = ranks[labels]
+    out = cv2.dilate(out, np.ones((5, 5), np.uint8))  # cover the soft edge up to the line
+    if k < 1:
+        out = cv2.resize(out, (w, h), interpolation=cv2.INTER_NEAREST)
+    return out
+
+
 class ArraySource:
     is_video = False
 

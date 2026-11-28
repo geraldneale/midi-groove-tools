@@ -31,7 +31,7 @@ from vis_core import (FRACTAL_KINDS, GENERATED_KINDS, PALETTES, TEXT_KINDS, Item
                       layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in, eye_view, turns_from_start)
 from vis_color import OKHSL_GLSL
 from vis_eyes import EyeFinder, box_from_clicks
-from vis_media import ArraySource, ClipPool, ClipSource, ImageSource, is_colorless
+from vis_media import ArraySource, ClipPool, ClipSource, ImageSource, blackout_ranks, is_colorless
 from vis_shuffle import Shuffle
 from vis_text import TextScreen, make_feed
 
@@ -47,6 +47,8 @@ FRAG = """
 uniform sampler2D tex_cur;
 uniform sampler2D tex_prev;
 uniform sampler2D tex_fb;
+uniform sampler2D mask_cur, mask_prev;   // blackout: which cell goes dark when (0 = stays lit)
+uniform float black_cur, black_prev;     // blackout progress, in cells (0 = none dark yet)
 uniform mat2 fit_cur;   // screen offset -> texture offset (fit, mirror, turn)
 uniform mat2 fit_prev;
 uniform vec2 at_cur, at_prev;   // texture point at the screen centre (0.5, 0.5 unless zooming to eyes)
@@ -101,6 +103,12 @@ vec3 layer(sampler2D t, mat2 fit, vec2 at, vec2 p, float split) {
     return vec3(texture(t, q + o).r, texture(t, q).g, texture(t, q - o).b) * inside.x * inside.y;
 }
 
+float dark(sampler2D m, mat2 fit, vec2 at, vec2 p, float progress) {
+    float rank = texture(m, fit * (p - 0.5) + at).r * 255.0;
+    if (rank < 0.5 || progress <= 0.0) return 0.0;
+    return smoothstep(0.0, 1.0, clamp(progress - rank + 1.0, 0.0, 1.0));
+}
+
 void main() {
     vec2 p = (uv - 0.5) / zoom;
     p += drift * 0.03 * vec2(sin(time * 0.11), cos(time * 0.07));
@@ -123,6 +131,8 @@ void main() {
     if (mirror_prev > 0.5) b = mix(b, hue_rotate(b, hue), turn_prev);
     a = mix(a, a0, ka);
     b = mix(b, b0, kb);
+    a *= 1.0 - dark(mask_cur, fit_cur, at_cur, p, black_cur);
+    b *= 1.0 - dark(mask_prev, fit_prev, at_prev, p, black_prev);
     vec3 col = mix(b, a, xfade);
     vec3 fb = texture(tex_fb, (uv - 0.5) * 0.985 + 0.5).rgb;  // trails are already mirrored
     col = mix(col, max(col, fb * 0.96), feedback);
@@ -230,6 +240,8 @@ class Layer:
 
     def release(self):
         self.tex.release()
+        if getattr(self, "mask", None) is not None:
+            self.mask.release()
         self.src.close()
 
 
@@ -415,6 +427,8 @@ class Show:
         self.ping = 0
 
         self.black = Layer(self.ctx, ArraySource.solid())
+        self.no_mask = self.ctx.texture((1, 1), 1, b"\x00")
+        self.blackout_cache = {}
         self.t0 = time.monotonic()
         self.fallback = self.black
         if o["fallback"] and o["fallback"].exists():
@@ -503,6 +517,9 @@ class Show:
         if type(layer) is Layer and item is not None:  # pictures and clips open in their own colors,
             if not turns_from_start(item.path, self.show.output["turn_from_start"]):  # unless listed
                 layer.born = self.beat_clock
+        if type(layer) is Layer and item is not None and item.kind == "image" and \
+                turns_from_start(item.path, self.show.output["blackout"]):
+            self.start_blackout(layer, item)
         if item is not None and item.twist:
             layer.turns, layer.mirrored = pick_twist(self.rng, int(self.show.output["twist_chance"]), item.twist)
         if self.prev is not None:
@@ -511,6 +528,21 @@ class Show:
         self.showing = showing_name(item)
         self.xfade_t0 = now
         self.fade_len = float(self.show.output["crossfade"]) if fade is None else fade
+
+    def start_blackout(self, layer, item):
+        """Cells of this picture fade to black one by one (see blackout_ranks)."""
+        key = str(item.path)
+        if key not in self.blackout_cache:
+            ranks = blackout_ranks(layer.src.frame, float(self.show.output["blackout_share"]), self.rng)
+            self.blackout_cache[key] = ranks
+        ranks = self.blackout_cache[key]
+        if ranks is None:
+            return
+        h, w = ranks.shape
+        layer.mask = self.ctx.texture((w, h), 1, np.ascontiguousarray(ranks).tobytes())
+        layer.mask.filter = (moderngl.NEAREST, moderngl.NEAREST)
+        layer.mask.repeat_x = layer.mask.repeat_y = False
+        layer.black_from = self.beat_clock
 
     def decide_colorize(self, layer, item):
         """Black and white pictures and clips get colored by lightness: the piece's own colorize
@@ -662,6 +694,15 @@ class Show:
         a.tex.use(0)
         b.tex.use(1)
         self.out_tex[1 - self.ping].use(2)
+        per_cell = 4.0 * max(0.25, float(o["blackout_bars"]))
+        for unit, (which, layer) in ((3, ("cur", a)), (4, ("prev", b))):
+            mask = getattr(layer, "mask", None)
+            (mask or self.no_mask).use(unit)
+            set_u(p, "mask_" + which, unit)
+            start = getattr(layer, "black_from", None)
+            # the first cell starts going dark after one step, then one more every step
+            set_u(p, "black_" + which, 0.0 if mask is None or start is None
+                  else max(0.0, (self.beat_clock - start) / per_cell - 1.0))
         set_u(p, "tex_cur", 0)
         set_u(p, "tex_prev", 1)
         set_u(p, "tex_fb", 2)
