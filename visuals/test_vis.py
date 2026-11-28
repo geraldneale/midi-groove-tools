@@ -571,6 +571,8 @@ class TestBlackout(unittest.TestCase):
                 k += 1
         self.assertEqual(tuple(vm.ground_color(img)), (255.0, 255.0, 255.0))
         self.assertEqual(int(ranks[105, 400]), 0)                  # the thick grid lines are never a cell
+        line = vm.line_color(img, vm.blackout_ranks(img, share=1.0, rng=random.Random(3)))
+        self.assertTrue(np.abs(line - 40).max() < 15)              # the grid lines' own color
     def test_each_hit_darkens_the_next_cell_and_relights_the_oldest(self):
         from vis_core import blackout_dark, blackout_window
         n = 9
@@ -592,6 +594,8 @@ class TestBlackout(unittest.TestCase):
         self.assertEqual(blackout_fill_color("opposite", (0, 0, 0)), (1.0, 1.0, 1.0))         # white on black
         self.assertEqual(blackout_fill_color("background", (0, 0, 0)), (0.0, 0.0, 0.0))
         self.assertEqual(blackout_fill_color("Black", (0, 0, 0)), (0.0, 0.0, 0.0))
+        self.assertEqual(blackout_fill_color("lines", (0, 0, 0), (230, 230, 230)), (230 / 255,) * 3)  # melts into the grid
+        self.assertEqual(blackout_fill_color("lines", (0, 0, 0), None), (0.0, 0.0, 0.0))           # lines the background's color
 
     def test_nothing_to_find_in_a_plain_picture(self):
         import numpy as np

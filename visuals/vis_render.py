@@ -32,7 +32,7 @@ from vis_core import (FRACTAL_KINDS, GENERATED_KINDS, PALETTES, TEXT_KINDS, Item
                       blackout_window)
 from vis_color import OKHSL_GLSL
 from vis_eyes import EyeFinder, box_from_clicks
-from vis_media import ArraySource, ClipPool, ClipSource, ImageSource, blackout_ranks, ground_color, is_colorless
+from vis_media import ArraySource, ClipPool, ClipSource, ImageSource, blackout_ranks, ground_color, is_colorless, line_color
 from vis_shuffle import Shuffle
 from vis_text import TextScreen, make_feed
 
@@ -434,6 +434,7 @@ class Show:
         self.black = Layer(self.ctx, ArraySource.solid())
         self.no_mask = self.ctx.texture((1, 1), 1, b"\x00")
         self.blackout_cache = {}
+        self.blackout_lines = {}
         self.blackout_seen, self.blackout_count = -1e9, 0
         self.t0 = time.monotonic()
         self.fallback = self.black
@@ -549,7 +550,10 @@ class Show:
         layer.mask.filter = (moderngl.NEAREST, moderngl.NEAREST)
         layer.mask.repeat_x = layer.mask.repeat_y = False
         n = int(ranks.max())
-        layer.fill = blackout_fill_color(str(self.show.output["blackout_fill"]), ground_color(layer.src.frame))
+        if key not in self.blackout_lines:
+            self.blackout_lines[key] = line_color(layer.src.frame, ranks)
+        layer.fill = blackout_fill_color(str(self.show.output["blackout_fill"]), ground_color(layer.src.frame),
+                                         self.blackout_lines[key])
         layer.blackout = [0, -1e9, n, blackout_window(n, float(self.show.output["blackout_share"]))]  # hits, last hit time
 
     def blackout_hits(self, now):

@@ -101,6 +101,21 @@ def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
     return out
 
 
+def line_color(frame, ranks):
+    """The color of a picture's grid lines: what is left once the cells (ranks from
+    blackout_ranks with share 1, so every cell is marked) and anything the background color
+    are taken away. None if nothing is left: the lines are the background's color."""
+    f = np.asarray(frame)
+    rest = (np.asarray(ranks) == 0) & (np.abs(f.astype(np.int16) - ground_color(f)).max(axis=2) > 30)
+    if cv2 is not None:  # only the steady middles of the lines, not the soft rims round the cells
+        gray = cv2.cvtColor(f, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        steady = np.hypot(cv2.Sobel(gray, cv2.CV_32F, 1, 0), cv2.Sobel(gray, cv2.CV_32F, 0, 1)) < 24
+        rest &= steady
+    if rest.sum() < max(50, 0.002 * rest.size):
+        return None  # lines the same color as the background (or none)
+    return np.median(f[rest], axis=0).astype(np.float32)
+
+
 def ground_color(frame):
     """The color round the edge of a picture: its background (white, black or other)."""
     f = np.asarray(frame)
