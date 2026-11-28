@@ -617,7 +617,7 @@ class TestEyeZoom(unittest.TestCase):
             self.assertIsNone(again.lookup(d / "flag.png"))
             again.wait()
 
-    def test_shuffle_zooms_one_in_ten_pictures_with_eyes_for_twice_as_long(self):
+    def test_shuffle_zooms_pictures_with_eyes_for_twice_as_long(self):
         import random
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
@@ -629,10 +629,20 @@ class TestEyeZoom(unittest.TestCase):
             sh = vs.Shuffle(d / "clips", d / "shuffle.db", art_folder=d / "art", image_bars=16,
                             rng=random.Random(5), eyes_of=eyes, eye_chance=10)
             self.addCleanup(sh.close)
+            def share():
+                faces = [p for p in (sh._choose(0, None, 120) for _ in range(4000)) if p.name == "art/face.png"]
+                return sum(1 for p in faces if p.eyes) / len(faces)
+            self.assertTrue(0.45 < share() < 0.55)                          # new eyes: 1 in 2 at first
+            zoom = sh._choose(0, None, 120)
+            while not zoom.eyes:
+                zoom = sh._choose(0, None, 120)
+            for _ in range(3):
+                sh._shown(zoom)                                             # three zooms seen
+            self.assertEqual(sh.zooms("art/face.png"), 3)
+            sh.db.execute("UPDATE plays SET count = 0")                    # level again, so face still comes up
+            self.assertTrue(0.07 < share() < 0.13)                          # then about 1 in 10
             picks = [sh._choose(0, None, 120) for _ in range(4000)]
-            faces = [p for p in picks if p.name == "art/face.png"]
-            zoomed = [p for p in faces if p.eyes]
-            self.assertTrue(0.07 < len(zoomed) / len(faces) < 0.13)        # about 1 in 10
+            zoomed = [p for p in picks if p.eyes]
             self.assertTrue(all(p.bars == 32 for p in zoomed))              # twice as long
             self.assertTrue(all(p.bars == 16 and p.eyes is None for p in picks if p not in zoomed))
             self.assertEqual(sh._choose(0, 20, 120).bars <= 20, True)       # still cut to fit a gap

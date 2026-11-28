@@ -441,7 +441,8 @@ class Show:
             self.eyes = EyeFinder(show.base / "eyes.json")
             self.shuffle = Shuffle(sc["clips"], show.base / "shuffle.db", art_folder=sc["art"], skip_files=skip,
                                    image_bars=int(sc["image_bars"]), max_clip_bars=int(sc["max_clip_bars"]),
-                                   eyes_of=self.eyes.lookup if self.eyes else None, eye_chance=int(sc["eye_chance"]))
+                                   eyes_of=self.eyes.lookup if self.eyes else None, eye_chance=int(sc["eye_chance"]),
+                                   eye_first_chance=int(sc["eye_first_chance"]), eye_first_times=int(sc["eye_first_times"]))
             if int(sc["eye_chance"]) > 0:  # look for eyes in every picture now, in the background
                 self.eyes.want(e[0] for e in self.shuffle.pool().values() if e[1] == "image")
             print(f"shuffle: note {sc['note']} fills a gap (velocity = bars), note {sc['skip_note']} or N skips, "

@@ -67,7 +67,7 @@ def bars_for(seconds, bpm, max_bars):
 class Shuffle:
     def __init__(self, clips_folder, db_path, art_folder=None, skip_files=(), image_bars=16,
                  max_clip_bars=16, mode_offset=MODE_OFFSET, rng=None, seconds_of=clip_seconds,
-                 now=time.time, eyes_of=None, eye_chance=10):
+                 now=time.time, eyes_of=None, eye_chance=10, eye_first_chance=2, eye_first_times=3):
         self.clips_folder, self.db_path = Path(clips_folder), Path(db_path)
         self.art_folder = Path(art_folder) if art_folder else None
         self.skip_files = {Path(f).resolve() for f in skip_files}  # e.g. the fallback image
@@ -78,10 +78,13 @@ class Shuffle:
         # eye zoom: eyes_of(path) gives a picture's eyes box at once (or None); about 1 in
         # eye_chance pictures with eyes zooms slowly into them and stays twice as long
         self.eyes_of, self.eye_chance = eyes_of, eye_chance
+        # a picture whose eyes are new zooms more often at first (1 in 2 for its first 3 zooms)
+        self.eye_first_chance, self.eye_first_times = eye_first_chance, eye_first_times
         self.db = sqlite3.connect(str(self.db_path))
         self.db.execute("CREATE TABLE IF NOT EXISTS plays (name TEXT PRIMARY KEY, count INTEGER, "
                         "seconds REAL, last TEXT)")
         self.db.execute("CREATE TABLE IF NOT EXISTS never (name TEXT PRIMARY KEY, since TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS zooms (name TEXT PRIMARY KEY, count INTEGER)")
         self.db.commit()
         self.current = self.upcoming = None
         self.gap_end = self.origin = None
@@ -126,10 +129,22 @@ class Shuffle:
         row = self.db.execute("SELECT count FROM plays WHERE name = ?", (name,)).fetchone()
         return row[0] if row else None
 
-    def _shown(self, name):
+    def _shown(self, pick):
         self.db.execute("UPDATE plays SET count = count + 1, last = ? WHERE name = ?",
-                        (time.strftime("%Y-%m-%d %H:%M:%S"), name))
+                        (time.strftime("%Y-%m-%d %H:%M:%S"), pick.name))
+        if pick.eyes:
+            self.db.execute("INSERT INTO zooms (name, count) VALUES (?, 1) "
+                            "ON CONFLICT(name) DO UPDATE SET count = count + 1", (pick.name,))
         self.db.commit()
+
+    def zooms(self, name):
+        row = self.db.execute("SELECT count FROM zooms WHERE name = ?", (name,)).fetchone()
+        return row[0] if row else 0
+
+    def _eye_chance(self, name):
+        if self.zooms(name) < self.eye_first_times:
+            return min(self.eye_chance, self.eye_first_chance)
+        return self.eye_chance
 
     # ---- choosing ----
     def _choose(self, start, room_bars, bpm, avoid=()):
@@ -149,7 +164,7 @@ class Shuffle:
         eyes = None
         if kind == "image" and self.eyes_of is not None and self.eye_chance > 0:
             box = self.eyes_of(path)
-            if box and self.rng.random() < 1.0 / self.eye_chance:
+            if box and self.rng.random() < 1.0 / self._eye_chance(name):
                 eyes, bars = tuple(box), bars * 2
         if room_bars is not None:
             bars = max(1, min(bars, room_bars))  # the last one in a gap is cut to fit
@@ -194,7 +209,7 @@ class Shuffle:
         if cur is None or beat < cur.end or self.upcoming is None:
             return None
         if not self.skipped:
-            self._shown(cur.name)
+            self._shown(cur)
         self.current, self.skipped = self.upcoming, False
         self._plan_next(bpm)
         return self.current
@@ -229,7 +244,7 @@ class Shuffle:
     def stop(self):
         """A scene note took over: the clip on screen counts as shown (unless it was skipped)."""
         if self.current is not None and not self.skipped:
-            self._shown(self.current.name)
+            self._shown(self.current)
         self.current = self.upcoming = self.gap_end = self.origin = None
         self.skipped = False
 

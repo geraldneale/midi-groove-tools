@@ -269,7 +269,8 @@ DEFAULT_OUTPUT = {"width": 1920, "height": 1080, "preview_width": 1280,
                   "original_bars": 4, "original_fade_bars": 2,
                   "twist_chance": 16, "generate": True}
 DEFAULT_SHUFFLE = {"enabled": True, "note": 60, "skip_note": 61, "clips": "clips", "art": "art",
-                   "image_bars": 16, "max_clip_bars": 16, "skip_fade_beats": 1.0, "eye_chance": 10}
+                   "image_bars": 16, "max_clip_bars": 16, "skip_fade_beats": 1.0, "eye_chance": 10,
+                   "eye_first_chance": 2, "eye_first_times": 3}
 DEFAULT_CC = {"zoom": 1, "hue": 2, "kaleido": 3, "feedback": 4, "rgb_split": 5,
               "brightness": 7, "drift": 8, "shimmer": 9,
               "mirror": 10, "true_angle": 11}
