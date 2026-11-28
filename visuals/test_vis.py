@@ -671,6 +671,18 @@ class TestShuffle(unittest.TestCase):
         self.addCleanup(sh.close)
         return sh, d
 
+    def test_skipped_piece_doesnt_come_straight_back(self):
+        sh, _ = self.make({"a.mp4": 8, "b.mp4": 8, "c.mp4": 8, "d.mp4": 8})
+        self.set_counts(sh, a_mp4=0, b_mp4=5, c_mp4=5, d_mp4=5)
+        first = sh.start(0, None, 120)
+        self.assertEqual(first.name, self.c("a.mp4"))          # least shown
+        seen = [sh.skip(1 + 8 * i, 120).name for i in range(3)]
+        self.assertNotIn(self.c("a.mp4"), seen)                  # skipped: not offered again tonight
+        self.assertEqual(len(set(seen)), 3)                       # nor any other skipped piece
+        again = sh.skip(30, 120).name                             # all passed over: starts again
+        self.assertIn(again, {self.c(n) for n in ("a.mp4", "b.mp4", "c.mp4")})
+        self.assertEqual(sh.count(self.c("a.mp4")), 0)            # skips still don't count as shown
+
     def set_counts(self, sh, **counts):
         sh.pool()
         for name, c in counts.items():

@@ -89,6 +89,7 @@ class Shuffle:
         self.current = self.upcoming = None
         self.gap_end = self.origin = None
         self.skipped = False
+        self.passed = set()  # skipped with N tonight: not offered again until everything else has been
 
     # ---- the pool and its counts ----
     def _files(self):
@@ -150,7 +151,8 @@ class Shuffle:
     def _choose(self, start, room_bars, bpm, avoid=()):
         """Least shown first; among the least shown, prefer one that fits the room left."""
         pool = self.pool()
-        names = [n for n in pool if n not in avoid] or list(pool)
+        names = ([n for n in pool if n not in avoid and n not in self.passed]
+                 or [n for n in pool if n not in avoid] or list(pool))
         if not names:
             return None
         self.rng.shuffle(names)  # ties broken at random, then a stable sort by count
@@ -219,6 +221,9 @@ class Shuffle:
         cur = self.current
         if cur is None:
             return None
+        self.passed.add(cur.name)  # skipped stays uncounted, so without this it would be next again
+        if all(n in self.passed for n in self.pool()):
+            self.passed = {cur.name}  # everything has been passed over: start again
         first = self._bar_after(beat)  # hand over on a bar line so later changes stay on the beat
         room = self._room(first)
         room = None if self.gap_end is None else room + 1
