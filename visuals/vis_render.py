@@ -28,7 +28,7 @@ import rtmidi
 
 from vis_core import (FRACTAL_KINDS, GENERATED_KINDS, PALETTES, TEXT_KINDS, Item, MidiState,
                       beat_pulse, decay, dive_zoom, generated_item, julia_c,
-                      layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in, eye_view, eye_arc, turns_from_start,
+                      layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in, eye_view, eye_arc, turns_from_start, blackout_fill_color,
                       blackout_window)
 from vis_color import OKHSL_GLSL
 from vis_eyes import EyeFinder, box_from_clicks
@@ -549,9 +549,7 @@ class Show:
         layer.mask.filter = (moderngl.NEAREST, moderngl.NEAREST)
         layer.mask.repeat_x = layer.mask.repeat_y = False
         n = int(ranks.max())
-        fill = str(self.show.output["blackout_fill"]).lower()
-        layer.fill = (tuple(float(v) / 255.0 for v in ground_color(layer.src.frame)) if fill == "background"
-                      else (1.0, 1.0, 1.0) if fill == "white" else (0.0, 0.0, 0.0))
+        layer.fill = blackout_fill_color(str(self.show.output["blackout_fill"]), ground_color(layer.src.frame))
         layer.blackout = [0, -1e9, n, blackout_window(n, float(self.show.output["blackout_share"]))]  # hits, last hit time
 
     def blackout_hits(self, now):

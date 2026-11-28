@@ -586,6 +586,13 @@ class TestBlackout(unittest.TestCase):
         self.assertAlmostEqual(blackout_dark(0.5, 1, n, w), 0.5)   # halfway through the quick fade
         self.assertEqual((blackout_window(2, 0.34), blackout_window(1, 0.34), blackout_window(30, 0.34)), (1, 1, 10))
 
+    def test_fill_is_the_opposite_of_the_background(self):
+        from vis_core import blackout_fill_color
+        self.assertEqual(blackout_fill_color("opposite", (255, 255, 255)), (0.0, 0.0, 0.0))   # black on white
+        self.assertEqual(blackout_fill_color("opposite", (0, 0, 0)), (1.0, 1.0, 1.0))         # white on black
+        self.assertEqual(blackout_fill_color("background", (0, 0, 0)), (0.0, 0.0, 0.0))
+        self.assertEqual(blackout_fill_color("Black", (0, 0, 0)), (0.0, 0.0, 0.0))
+
     def test_nothing_to_find_in_a_plain_picture(self):
         import numpy as np
         import vis_media as vm
