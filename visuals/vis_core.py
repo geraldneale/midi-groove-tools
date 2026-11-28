@@ -191,18 +191,14 @@ def turns_from_start(path, prefixes):
 
 
 def blackout_dark(progress, rank, n, window):
-    """How dark (0 to 1) the cell with this rank is. progress counts drum hits, with the
-    fraction of the newest hit's quick fade; cells darken in rank order, and once `window`
-    are dark each new hit darkens the next and relights the oldest, round and round the
-    n cells. The shader does the same sum."""
-    if rank < 1 or progress <= 0 or n < 1:
+    """How filled (0 to 1) the cell with this rank is. progress counts drum hits, with the
+    fraction of the newest hit's quick fade; cells fill in rank order and stay filled (never
+    turning back to color), stopping once `window` of the n cells are filled. The shader
+    does the same sum."""
+    if rank < 1 or rank > window or progress <= 0 or n < 1:
         return 0.0
-    x = progress - rank + 1.0
-    if x < 0:
-        return 0.0
-    x = x % n
-    ease = lambda t: (lambda c: c * c * (3 - 2 * c))(min(1.0, max(0.0, t)))
-    return ease(x) * (1.0 - ease(x - window))
+    t = min(1.0, max(0.0, progress - rank + 1.0))
+    return t * t * (3 - 2 * t)
 
 
 def blackout_fill_color(fill, ground, line=None):

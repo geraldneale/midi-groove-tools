@@ -107,11 +107,8 @@ vec3 layer(sampler2D t, mat2 fit, vec2 at, vec2 p, float split) {
 
 float dark(sampler2D m, mat2 fit, vec2 at, vec2 p, vec3 bl) {   // same sum as blackout_dark
     float rank = floor(texture(m, fit * (p - 0.5) + at).r * 255.0 + 0.5);
-    if (rank < 0.5 || bl.x <= 0.0 || bl.y < 1.0) return 0.0;
-    float x = bl.x - rank + 1.0;
-    if (x < 0.0) return 0.0;
-    x = mod(x, bl.y);
-    return smoothstep(0.0, 1.0, clamp(x, 0.0, 1.0)) * (1.0 - smoothstep(0.0, 1.0, clamp(x - bl.z, 0.0, 1.0)));
+    if (rank < 0.5 || rank > bl.z + 0.5 || bl.x <= 0.0 || bl.y < 1.0) return 0.0;
+    return smoothstep(0.0, 1.0, clamp(bl.x - rank + 1.0, 0.0, 1.0));   // filled cells stay filled
 }
 
 void main() {

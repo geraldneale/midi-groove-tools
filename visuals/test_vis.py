@@ -574,7 +574,7 @@ class TestBlackout(unittest.TestCase):
         self.assertEqual(int(ranks[99, 400]), 0)                   # the middle of the thick border is never filled
         line = vm.line_color(img, vm.blackout_ranks(img, share=1.0, rng=random.Random(3)))
         self.assertTrue(np.abs(line - 40).max() < 15)              # the grid lines' own color
-    def test_each_hit_darkens_the_next_cell_and_relights_the_oldest(self):
+    def test_each_hit_fills_the_next_cell_until_a_third_are_filled(self):
         from vis_core import blackout_dark, blackout_window
         n = 9
         w = blackout_window(n, 0.34)
@@ -583,9 +583,8 @@ class TestBlackout(unittest.TestCase):
         self.assertEqual(dark_after(0), [])
         self.assertEqual(dark_after(1), [1])              # first snare: cell 1 dark
         self.assertEqual(dark_after(3), [1, 2, 3])        # a third dark
-        self.assertEqual(dark_after(4), [2, 3, 4])        # then one on, the oldest back
-        self.assertEqual(dark_after(10), [1, 8, 9])       # round the cycle: 8, 9, then 1 again
-        self.assertEqual(dark_after(12), [1, 2, 3])       # and round again
+        self.assertEqual(dark_after(4), [1, 2, 3])        # then it stops: filled cells stay filled
+        self.assertEqual(dark_after(40), [1, 2, 3])       # however many hits come
         self.assertAlmostEqual(blackout_dark(0.5, 1, n, w), 0.5)   # halfway through the quick fade
         self.assertEqual((blackout_window(2, 0.34), blackout_window(1, 0.34), blackout_window(30, 0.34)), (1, 1, 10))
 
