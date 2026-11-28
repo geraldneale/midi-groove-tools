@@ -544,22 +544,33 @@ class TestBlackout(unittest.TestCase):
         import numpy as np
         import vis_media as vm
         img = np.full((600, 900, 3), 255, np.uint8)               # white background round the piece
-        img[100:500, 150:750] = (40, 40, 40)                       # the piece, all lines at first
-        colors = [(200, 60, 60), (60, 160, 220), (230, 180, 40), (90, 200, 120), (180, 90, 220), (0, 0, 0)]
+        img[95:505, 145:755] = (40, 40, 40)                        # the piece, thick lines at first
+        colors = [(200, 60, 60), (60, 160, 220), (230, 180, 40), (90, 200, 120), (180, 90, 220), (255, 255, 255)]
         k = 0
         for y0 in range(110, 490, 95):                             # 4 rows x 6 columns of cells
             for x0 in range(160, 740, 97):
                 img[y0:y0 + 85, x0:x0 + 87] = colors[k % 6]
                 k += 1
+        import cv2
+        img = cv2.GaussianBlur(img, (7, 7), 0)                     # soft edges, like a real picture
         ranks = vm.blackout_ranks(img, share=0.34, rng=random.Random(3))
         self.assertIsNotNone(ranks)
         self.assertEqual(ranks.shape, img.shape[:2])
-        n_cells = 24 - 4                                           # the black cells don't count
+        n_cells = 24 - 4                                           # white cells on white: nothing to fill
         self.assertEqual(int(ranks.max()), round(n_cells * 0.34))  # a third of them, in order 1, 2, 3 ...
         self.assertEqual(sorted(set(ranks.ravel().tolist())), list(range(0, int(ranks.max()) + 1)))
         self.assertEqual(int(ranks[:90].max()), 0)                 # the background is left alone
-        self.assertEqual(int(ranks[110 + 42, 160 + 97 * 5 + 43]), 0)    # a cell that's already black stays out
-
+        self.assertEqual(int(ranks[110 + 42, 160 + 97 * 5 + 43]), 0)    # a background colored cell stays out
+        k = 0
+        for y0 in range(110, 490, 95):                             # a chosen cell fills right to its edges
+            for x0 in range(160, 740, 97):
+                r = ranks[y0 + 42, x0 + 43]
+                if r:
+                    self.assertTrue((ranks[y0 + 1:y0 + 84, x0 + 1:x0 + 86] == r).all())
+                    self.assertFalse((ranks[y0 - 5, x0 + 43] == r))           # but stops at the line
+                k += 1
+        self.assertEqual(tuple(vm.ground_color(img)), (255.0, 255.0, 255.0))
+        self.assertEqual(int(ranks[105, 400]), 0)                  # the thick grid lines are never a cell
     def test_each_hit_darkens_the_next_cell_and_relights_the_oldest(self):
         from vis_core import blackout_dark, blackout_window
         n = 9
@@ -602,6 +613,15 @@ class TestEyeZoom(unittest.TestCase):
             p = Path(d) / "blank.png"
             Image.fromarray(np.full((300, 400, 3), 128, np.uint8)).save(p)
             self.assertIsNone(ve._Detector().find(p))
+
+    def test_zooms_in_holds_then_eases_back_out_a_little(self):
+        from vis_core import eye_arc
+        self.assertEqual(eye_arc(0.0), 0.0)
+        self.assertAlmostEqual(eye_arc(0.35), 0.5)
+        self.assertEqual((eye_arc(0.7), eye_arc(0.75), eye_arc(0.8)), (1.0, 1.0, 1.0))   # holds on the eyes
+        self.assertAlmostEqual(eye_arc(0.9), 0.85)                                        # easing out
+        self.assertAlmostEqual(eye_arc(1.0), 0.7)                                         # ends a little wider
+        self.assertAlmostEqual(eye_arc(5.0), 0.7)
 
     def test_view_goes_from_whole_picture_to_the_eyes(self):
         from vis_core import eye_view

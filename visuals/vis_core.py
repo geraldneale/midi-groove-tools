@@ -220,6 +220,19 @@ def turn_in(beats_since, hold_bars, fade_bars):
     return t * t * (3 - 2 * t)
 
 
+def eye_arc(t, back=0.3):
+    """How far into the eye zoom (0 = whole picture, 1 = eyes filling the screen) at t, the
+    fraction of the picture's time gone: in over the first 70%, hold, then ease back out by
+    `back` over the last 20% so it ends a little wider."""
+    t = min(1.0, max(0.0, t))
+    if t < 0.7:
+        return t / 0.7
+    if t < 0.8:
+        return 1.0
+    u = (t - 0.8) / 0.2
+    return 1.0 - back * u * u * (3 - 2 * u)
+
+
 def eye_view(m, box, progress, max_zoom=8.0):
     """The eye zoom: the layer's fit matrix m (column major mat2, screen offset -> texture
     offset) and the texture point at the screen centre, progress 0..1 of the way from the
@@ -296,7 +309,7 @@ DEFAULT_OUTPUT = {"width": 1920, "height": 1080, "preview_width": 1280,
                   "colorize": True, "colorize_saturation": 0.8, "colorize_hue": 0.62, "colorize_span": 0.55,
                   "colorize_low": 0.15, "colorize_high": 0.85, "keep_white": 0.92,
                   "original_bars": 4, "original_fade_bars": 2, "turn_from_start": [], "blackout": [], "blackout_on": "snare",
-                  "blackout_every": 1, "blackout_fade_beats": 0.25, "blackout_share": 0.34,
+                  "blackout_every": 4, "blackout_fade_beats": 1.0, "blackout_share": 0.34,
                   "twist_chance": 16, "generate": True}
 DEFAULT_SHUFFLE = {"enabled": True, "note": 60, "skip_note": 61, "clips": "clips", "art": "art",
                    "image_bars": 16, "max_clip_bars": 16, "skip_fade_beats": 1.0, "eye_chance": 10,

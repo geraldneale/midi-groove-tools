@@ -27,7 +27,8 @@ original_fade_bars = 2  # then the turning eases in over this many bars
 turn_from_start = ["lozenge_"]  # pictures whose names start like this turn colors at once
 blackout = ["lozenge_"]  # pictures whose names start like this have cells fade to black one by one
 blackout_on = "snare"    # the drum hit that darkens the next cell: "kick", "snare" or "hat"
-blackout_every = 1       # every hit (2 = every second one, and so on)
+blackout_every = 4       # every 4th hit: with snares on 2 and 4, a cell every 2 bars
+blackout_fade_beats = 1  # each cell fills over a beat
 blackout_share = 0.34    # about a third dark at once; then each hit darkens one and relights the oldest
 keep_white = 0.92       # near whites (this light or lighter) keep their own look while colors turn; 0 = off
 fit = "contain"         # contain = whole piece with black around it; cover = fill the frame, cropping

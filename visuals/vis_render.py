@@ -28,11 +28,11 @@ import rtmidi
 
 from vis_core import (FRACTAL_KINDS, GENERATED_KINDS, PALETTES, TEXT_KINDS, Item, MidiState,
                       beat_pulse, decay, dive_zoom, generated_item, julia_c,
-                      layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in, eye_view, turns_from_start,
+                      layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in, eye_view, eye_arc, turns_from_start,
                       blackout_window)
 from vis_color import OKHSL_GLSL
 from vis_eyes import EyeFinder, box_from_clicks
-from vis_media import ArraySource, ClipPool, ClipSource, ImageSource, blackout_ranks, is_colorless
+from vis_media import ArraySource, ClipPool, ClipSource, ImageSource, blackout_ranks, ground_color, is_colorless
 from vis_shuffle import Shuffle
 from vis_text import TextScreen, make_feed
 
@@ -50,6 +50,7 @@ uniform sampler2D tex_prev;
 uniform sampler2D tex_fb;
 uniform sampler2D mask_cur, mask_prev;   // blackout: which cell goes dark when (0 = stays lit)
 uniform vec3 black_cur, black_prev;      // blackout: progress in drum hits, cells in the cycle, cells dark at once
+uniform vec3 fill_cur, fill_prev;        // blackout: what a cell fills with (the picture's own background)
 uniform mat2 fit_cur;   // screen offset -> texture offset (fit, mirror, turn)
 uniform mat2 fit_prev;
 uniform vec2 at_cur, at_prev;   // texture point at the screen centre (0.5, 0.5 unless zooming to eyes)
@@ -135,8 +136,8 @@ void main() {
     if (mirror_prev > 0.5) b = mix(b, hue_rotate(b, hue), turn_prev);
     a = mix(a, a0, ka);
     b = mix(b, b0, kb);
-    a *= 1.0 - dark(mask_cur, fit_cur, at_cur, p, black_cur);
-    b *= 1.0 - dark(mask_prev, fit_prev, at_prev, p, black_prev);
+    a = mix(a, fill_cur, dark(mask_cur, fit_cur, at_cur, p, black_cur));
+    b = mix(b, fill_prev, dark(mask_prev, fit_prev, at_prev, p, black_prev));
     vec3 col = mix(b, a, xfade);
     vec3 fb = texture(tex_fb, (uv - 0.5) * 0.985 + 0.5).rgb;  // trails are already mirrored
     col = mix(col, max(col, fb * 0.96), feedback);
@@ -548,6 +549,7 @@ class Show:
         layer.mask.filter = (moderngl.NEAREST, moderngl.NEAREST)
         layer.mask.repeat_x = layer.mask.repeat_y = False
         n = int(ranks.max())
+        layer.fill = tuple(float(v) / 255.0 for v in ground_color(layer.src.frame))
         layer.blackout = [0, -1e9, n, blackout_window(n, float(self.show.output["blackout_share"]))]  # hits, last hit time
 
     def blackout_hits(self, now):
@@ -623,7 +625,7 @@ class Show:
     def show_pick(self, pick, now, fade=None):
         self.trigger(self.item_for(pick), 1.0, now, fade)
         if pick.eyes and type(self.cur) is Layer:
-            self.cur.eyes = (pick.eyes, self.beat_clock, 0.75 * 4 * pick.bars)
+            self.cur.eyes = (pick.eyes, self.beat_clock, 4 * pick.bars)
             self.showing += " (eyes)"
         print(f"shuffle: {pick.name} for {pick.bars} bars" + (", zooming in to the eyes" if pick.eyes else ""))
         nxt = self.shuffle.upcoming
@@ -723,6 +725,7 @@ class Show:
             (mask or self.no_mask).use(unit)
             set_u(p, "mask_" + which, unit)
             bl = getattr(layer, "blackout", None)
+            set_u(p, "fill_" + which, getattr(layer, "fill", (0.0, 0.0, 0.0)))
             if mask is None or bl is None or bl[0] == 0:
                 set_u(p, "black_" + which, (0.0, 0.0, 1.0))
             else:  # each hit darkens the next cell, with a quick fade
@@ -733,9 +736,9 @@ class Show:
         for which, layer in (("cur", a), ("prev", b)):
             m, at = layer.fit(self.aspect), (0.5, 0.5)
             eyes = getattr(layer, "eyes", None)
-            if eyes is not None:  # the eye zoom: in over the first three quarters, then hold
+            if eyes is not None:  # the eye zoom: in, hold, then a little back out at the end
                 box, start, beats = eyes
-                m, at = eye_view(m, box, (self.beat_clock - start) / max(beats, 1e-6))
+                m, at = eye_view(m, box, eye_arc((self.beat_clock - start) / max(beats, 1e-6)))
             set_u(p, "fit_" + which, m)
             set_u(p, "at_" + which, at)
             if which == "cur":
@@ -846,7 +849,7 @@ class Show:
         box = box_from_clicks(*self.marking, *layer.size)
         self.end_marking()
         self.eyes.set(layer.item.path, box)
-        layer.eyes = (box, self.beat_clock, 16.0)  # show it: zoom in over 4 bars
+        layer.eyes = (box, self.beat_clock, 24.0)  # show it: in over about 4 bars, then back out a little
         print(f"eyes: saved for {layer.item.path.name}; it can now zoom in when the shuffle picks it")
 
     def mark_none(self):

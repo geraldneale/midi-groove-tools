@@ -53,27 +53,59 @@ def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
     n, labels, stats, _ = cv2.connectedComponentsWithStats(flat, connectivity=4)
     sh, sw = flat.shape
     min_area = sh * sw * 0.0008
+    ground = ground_color(small)
+    means = np.zeros((n, 3), np.float32)
+    depth = cv2.distanceTransform(flat, cv2.DIST_L2, 3)   # how far inside its shape each pixel is
+    deepest = np.zeros(n, np.float32)
+    np.maximum.at(deepest, labels.ravel(), depth.ravel())
     ok = []
     for i in range(1, n):
         x, y, cw, ch, area = stats[i]
         if area < min_area or x == 0 or y == 0 or x + cw >= sw or y + ch >= sh:
             continue  # specks, and the background round the piece
-        mean = small[labels == i].mean(axis=0)
-        if mean.max() < 30:
-            continue  # already black
+        if deepest[i] < 0.06 * max(cw, ch):
+            continue  # thin and spread out: the lines themselves, not a cell
+        means[i] = small[labels == i].mean(axis=0)
+        if np.abs(means[i] - ground).max() < 30:
+            continue  # already the background color: filling it would change nothing
         ok.append(i)
     if not ok:
         return None
+    # grow each cell out over its soft edge, right up to the line: an unclaimed pixel joins
+    # the cell next to it if its color is nearer that cell's than the lines'
+    lines = small[(labels == 0)]
+    line = np.median(lines, axis=0).astype(np.float32) if len(lines) else ground
+    keep = np.zeros(n, bool)
+    keep[ok] = True
+    grown = np.where(keep[labels], labels, 0).astype(np.uint16)
+    px = small.astype(np.float32)
+    for _ in range(8):
+        near = cv2.dilate(grown, np.ones((3, 3), np.uint8))
+        todo = (grown == 0) & (near > 0)
+        if not todo.any():
+            break
+        c = px[todo]
+        to_cell = np.abs(c - means[near[todo]]).sum(axis=1)
+        to_line = np.abs(c - line).sum(axis=1)
+        take = to_cell < to_line
+        idx = np.nonzero(todo)
+        grown[idx[0][take], idx[1][take]] = near[todo][take]
     rng.shuffle(ok)
     pick = ok[:max(1, round(len(ok) * share))]
     ranks = np.zeros(n, np.uint8)
     for r, i in enumerate(pick[:255], 1):
         ranks[i] = r
-    out = ranks[labels]
-    out = cv2.dilate(out, np.ones((5, 5), np.uint8))  # cover the soft edge up to the line
+    out = ranks[grown]
     if k < 1:
         out = cv2.resize(out, (w, h), interpolation=cv2.INTER_NEAREST)
     return out
+
+
+def ground_color(frame):
+    """The color round the edge of a picture: its background (white, black or other)."""
+    f = np.asarray(frame)
+    edge = np.concatenate([f[0], f[-1], f[:, 0], f[:, -1]]).reshape(-1, f.shape[2])
+    return np.median(edge, axis=0).astype(np.float32)
 
 
 class ArraySource:
