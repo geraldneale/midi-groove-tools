@@ -79,6 +79,15 @@ class _Detector:
         return None
 
 
+def box_from_clicks(left, right, img_w, img_h):
+    """Eyes marked by two clicks (x, y as fractions of the picture, y down from the top),
+    as the same (cx, cy, w, h) box the detector gives."""
+    (x1, y1), (x2, y2) = [(x * img_w, y * img_h) for x, y in (left, right)]
+    e = 0.45 * max(1.0, ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5)  # an eye is about this wide
+    a, b = (x1 - e / 2, y1 - e / 2, e, e), (x2 - e / 2, y2 - e / 2, e, e)
+    return eyes_box(a, b, img_w, img_h)
+
+
 def file_key(path):
     st = Path(path).stat()
     return f"{Path(path).name}|{st.st_size}"
@@ -116,6 +125,12 @@ class EyeFinder:
                 self._q.put((key, Path(path)))
         return None
 
+    def set(self, path, box):
+        """Eyes marked by hand (box, or None for "no eyes here"); kept like a found box."""
+        with self._lock:
+            self.known[file_key(path)] = list(box) if box else None
+        self._save()
+
     def want(self, paths):
         for p in paths:
             self.lookup(p)
@@ -135,12 +150,17 @@ class EyeFinder:
                 print(f"eye zoom: skipped {path.name} ({e})")
                 box = None
             with self._lock:
-                self.known[key] = list(box) if box else None
-                data = json.dumps(self.known, indent=0)
+                if key not in self.known:  # a hand marking made meanwhile wins
+                    self.known[key] = list(box) if box else None
+            self._save()
+            self._q.task_done()
+
+    def _save(self):
+        with self._lock:
+            data = json.dumps(self.known, indent=0)
             try:
                 tmp = self.cache_path.with_suffix(".tmp")
                 tmp.write_text(data)
                 tmp.replace(self.cache_path)
             except OSError:
                 pass
-            self._q.task_done()

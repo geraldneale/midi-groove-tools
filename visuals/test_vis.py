@@ -595,6 +595,28 @@ class TestEyeZoom(unittest.TestCase):
             again.wait()
             self.assertEqual(sorted(calls), ["face.png", "tree.png"])  # each picture looked at once
 
+    def test_eyes_marked_by_hand(self):
+        import vis_eyes as ve
+        box = ve.box_from_clicks((0.4, 0.3), (0.6, 0.32), 1000, 800)
+        self.assertAlmostEqual(box[0], 0.5)                     # centred between the clicks
+        self.assertAlmostEqual(box[1], 0.31)
+        self.assertGreater(box[2], 0.2)                         # wider than the gap between them
+        self.assertEqual(ve.box_from_clicks((0.6, 0.32), (0.4, 0.3), 1000, 800), box)  # either order
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "face.png").write_bytes(b"x")
+            (d / "flag.png").write_bytes(b"y")
+            f = ve.EyeFinder(d / "eyes.json", detect=lambda p: None)
+            f.set(d / "face.png", box)                          # the detector missed it; marked by hand
+            f.set(d / "flag.png", None)
+            f.want([d / "face.png", d / "flag.png"])
+            f.wait()
+            self.assertEqual(f.lookup(d / "face.png"), box)     # the hand marking stays
+            again = ve.EyeFinder(d / "eyes.json", detect=lambda p: 1 / 0)
+            self.assertEqual(again.lookup(d / "face.png"), box)  # and is there next time
+            self.assertIsNone(again.lookup(d / "flag.png"))
+            again.wait()
+
     def test_shuffle_zooms_one_in_ten_pictures_with_eyes_for_twice_as_long(self):
         import random
         with tempfile.TemporaryDirectory() as d:

@@ -30,7 +30,7 @@ from vis_core import (FRACTAL_KINDS, GENERATED_KINDS, PALETTES, TEXT_KINDS, Item
                       beat_pulse, decay, dive_zoom, generated_item, julia_c,
                       layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in, eye_view)
 from vis_color import OKHSL_GLSL
-from vis_eyes import EyeFinder
+from vis_eyes import EyeFinder, box_from_clicks
 from vis_media import ArraySource, ClipPool, ClipSource, ImageSource, is_colorless
 from vis_shuffle import Shuffle
 from vis_text import TextScreen, make_feed
@@ -393,7 +393,8 @@ class Show:
             size = (pw, round(pw / self.aspect))
             flags |= pygame.RESIZABLE
         pygame.display.set_mode(size, flags, display=display, vsync=1)
-        pygame.mouse.set_visible(not fullscreen)
+        self.mouse_default = not fullscreen
+        pygame.mouse.set_visible(self.mouse_default)
         pygame.display.set_caption("Groovelab26 visuals")
 
         self.ctx = moderngl.create_context()
@@ -434,16 +435,19 @@ class Show:
         self.fade_len = float(o["crossfade"])
         sc = show.shuffle
         self.shuffle = None
+        self.eyes = None
         if sc.get("enabled"):
             skip = [o["fallback"]] if o["fallback"] else []
-            self.eyes = EyeFinder(show.base / "eyes.json") if int(sc["eye_chance"]) > 0 else None
+            self.eyes = EyeFinder(show.base / "eyes.json")
             self.shuffle = Shuffle(sc["clips"], show.base / "shuffle.db", art_folder=sc["art"], skip_files=skip,
                                    image_bars=int(sc["image_bars"]), max_clip_bars=int(sc["max_clip_bars"]),
                                    eyes_of=self.eyes.lookup if self.eyes else None, eye_chance=int(sc["eye_chance"]))
-            if self.eyes:  # look for eyes in every picture now, in the background
+            if int(sc["eye_chance"]) > 0:  # look for eyes in every picture now, in the background
                 self.eyes.want(e[0] for e in self.shuffle.pool().values() if e[1] == "image")
             print(f"shuffle: note {sc['note']} fills a gap (velocity = bars), note {sc['skip_note']} or N skips, "
                   f"X drops a piece for good; {len(self.shuffle.pool())} pieces in {sc['clips'].name} and {sc['art'].name}")
+        self.marking = None  # E: the eye clicks so far, while marking eyes by hand
+        self.view = None     # how the screen mapped onto the current picture last frame
         self.rng = random.Random()
         self.last_kick_t, self.last_beat, self.kind_of_pulse = -1e9, None, "normal"
 
@@ -667,11 +671,14 @@ class Show:
                 m, at = eye_view(m, box, (self.beat_clock - start) / max(beats, 1e-6))
             set_u(p, "fit_" + which, m)
             set_u(p, "at_" + which, at)
+            if which == "cur":
+                view_m, view_at = m, at
         set_u(p, "gain_cur", a.gain)
         set_u(p, "gain_prev", b.gain)
         set_u(p, "xfade", xf)
         base = 1.0 + 0.08 * drift if a.mode == "cover" else 1.0  # cover needs a margin so drift never shows an edge
-        set_u(p, "zoom", base * (1.0 + pulse * self.cc("zoom") * 0.075))  # normal pulse: subtle
+        zoom_now = base * (1.0 + pulse * self.cc("zoom") * 0.075)  # normal pulse: subtle
+        set_u(p, "zoom", zoom_now)
         set_u(p, "hue", self.cc("hue"))
         # color mirroring: the true hue pair travels once round every mirror_bars (0 = hold still,
         # so the true_angle knob alone aims it)
@@ -705,6 +712,7 @@ class Show:
         set_u(p, "brightness", self.cc("brightness"))
         set_u(p, "drift", drift)
         set_u(p, "time", t_show)
+        self.view = (a, view_m, view_at, zoom_now, drift, t_show)
 
         fbo = self.fbos[self.ping]
         fbo.use()
@@ -720,14 +728,73 @@ class Show:
         else:
             vw, vh = ww, round(ww / self.aspect)
         self.ctx.screen.viewport = ((ww - vw) // 2, (wh - vh) // 2, vw, vh)
+        self.letterbox = ((ww - vw) // 2, (wh - vh) // 2, vw, vh)
         self.out_tex[self.ping].use(0)
         set_u(self.blit, "tex", 0)
         self.blit_vao.render(moderngl.TRIANGLE_STRIP)
         pygame.display.flip()
         self.ping = 1 - self.ping
 
+    # ---- marking eyes by hand: E, click the left eye, click the right eye ----
+    def start_marking(self):
+        if self.marking is not None:
+            self.end_marking()
+            print("eyes: marking cancelled")
+            return
+        layer = self.cur
+        if type(layer) is not Layer or layer.item is None or layer.item.path is None or self.eyes is None:
+            print("eyes: put a picture from the shuffle on screen first, then press E")
+            return
+        self.marking = []
+        pygame.mouse.set_visible(True)  # even full screen, while marking
+        print(f"eyes: click the left eye, then the right eye of {layer.item.path.name} "
+              "(E again cancels, Backspace marks it as having no eyes)")
+
+    def end_marking(self):
+        self.marking = None
+        pygame.mouse.set_visible(getattr(self, "mouse_default", True))
+
+    def screen_to_picture(self, pos):
+        """A click in the window as (x, y) fractions of the current picture, y down from the top."""
+        if self.view is None or getattr(self, "letterbox", None) is None:
+            return None
+        layer, m, at, zoom, drift, t = self.view
+        ox, oy, vw, vh = self.letterbox
+        u, v = (pos[0] - ox) / vw, 1.0 - (pos[1] - oy) / vh
+        px = (u - 0.5) / zoom + drift * 0.03 * math.sin(t * 0.11)
+        py = (v - 0.5) / zoom + drift * 0.03 * math.cos(t * 0.07)
+        tx = m[0] * px + m[2] * py + at[0]
+        ty = m[1] * px + m[3] * py + at[1]
+        return tx, 1.0 - ty
+
+    def mark_click(self, pos):
+        layer = self.cur
+        pt = self.screen_to_picture(pos)
+        if pt is None or self.view[0] is not layer:
+            return
+        self.marking.append(pt)
+        if len(self.marking) < 2:
+            print("eyes: now the right eye")
+            return
+        box = box_from_clicks(*self.marking, *layer.size)
+        self.end_marking()
+        self.eyes.set(layer.item.path, box)
+        layer.eyes = (box, self.beat_clock, 16.0)  # show it: zoom in over 4 bars
+        print(f"eyes: saved for {layer.item.path.name}; it can now zoom in when the shuffle picks it")
+
+    def mark_none(self):
+        layer = self.cur
+        self.end_marking()
+        self.eyes.set(layer.item.path, None)
+        layer.eyes = None
+        print(f"eyes: {layer.item.path.name} marked as having no eyes")
+
     def keys(self, e, now):
-        if e.key == pygame.K_SPACE:
+        if self.marking is not None and e.key == pygame.K_BACKSPACE:
+            self.mark_none()
+        elif e.key == pygame.K_e:
+            self.start_marking()
+        elif e.key == pygame.K_SPACE:
             self.state.poke("kick")
         elif e.key == pygame.K_n:
             self.shuffle_next(now)
@@ -751,6 +818,8 @@ class Show:
                     return
                 if e.type == pygame.KEYDOWN:
                     self.keys(e, now)
+                if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.marking is not None:
+                    self.mark_click(e.pos)
             self.conn.poll(now)
             for ev in self.state.drain_events():
                 self.handle(ev, now)
@@ -762,7 +831,8 @@ class Show:
                 song = self.song.name if self.song else "-"
                 pygame.display.set_caption(
                     f"{song} | {self.state.bpm:.1f} bpm | {'RUN' if self.state.running else 'stop'}"
-                    f" | {port} | {clock.get_fps():.0f} fps | {self.showing}")
+                    f" | {port} | {clock.get_fps():.0f} fps | {self.showing}"
+                    + (" | click the eyes" if self.marking is not None else ""))
             clock.tick(fps)
 
 
