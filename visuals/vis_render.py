@@ -527,7 +527,7 @@ class Show:
         if type(layer) is Layer and item is not None and item.kind == "image" and \
                 turns_from_start(item.path, self.show.output["blackout"]):
             self.start_blackout(layer, item)
-        if item is not None and item.twist:
+        if item is not None and item.twist and not turns_from_start(item.path, self.show.output["never_mirror"]):
             layer.turns, layer.mirrored = pick_twist(self.rng, int(self.show.output["twist_chance"]), item.twist)
         if self.prev is not None:
             self.prev.release()
