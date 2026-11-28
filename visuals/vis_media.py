@@ -90,6 +90,11 @@ def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
         take = to_cell < to_line
         idx = np.nonzero(todo)
         grown[idx[0][take], idx[1][take]] = near[todo][take]
+    # then spill a little onto the lines all round: the fill is the lines' color, so the
+    # overlap can't be seen, and no light rim is left between a filled cell and its line
+    reach = max(2, int(0.006 * max(sh, sw)))
+    spill = cv2.dilate(grown, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1,) * 2))
+    grown = np.where(grown == 0, spill, grown)
     rng.shuffle(ok)
     pick = ok[:max(1, round(len(ok) * share))]
     ranks = np.zeros(n, np.uint8)

@@ -567,10 +567,11 @@ class TestBlackout(unittest.TestCase):
                 r = ranks[y0 + 42, x0 + 43]
                 if r:
                     self.assertTrue((ranks[y0 + 1:y0 + 84, x0 + 1:x0 + 86] == r).all())
-                    self.assertFalse((ranks[y0 - 5, x0 + 43] == r))           # but stops at the line
+                    self.assertTrue(ranks[y0 - 3, x0 + 43] == r)              # spills a little onto the line
+                    self.assertFalse(ranks[y0 - 12, x0 + 43] == r)            # but never into the next cell
                 k += 1
         self.assertEqual(tuple(vm.ground_color(img)), (255.0, 255.0, 255.0))
-        self.assertEqual(int(ranks[105, 400]), 0)                  # the thick grid lines are never a cell
+        self.assertEqual(int(ranks[99, 400]), 0)                   # the middle of the thick border is never filled
         line = vm.line_color(img, vm.blackout_ranks(img, share=1.0, rng=random.Random(3)))
         self.assertTrue(np.abs(line - 40).max() < 15)              # the grid lines' own color
     def test_each_hit_darkens_the_next_cell_and_relights_the_oldest(self):
