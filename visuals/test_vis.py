@@ -532,6 +532,92 @@ class TestFakeMPC(unittest.TestCase):
                 fake_mpc.scene_plan(bad, 16)
 
 
+class TestEyeZoom(unittest.TestCase):
+    def test_pair_must_be_two_level_eyes_one_each_side(self):
+        import vis_eyes as ve
+        face = (100, 100, 200, 200)
+        left, right = (130, 150, 40, 30), (230, 152, 42, 30)
+        self.assertEqual(ve.pick_eye_pair(face, [left, right]), (left, right))
+        self.assertIsNone(ve.pick_eye_pair(face, [left]))                          # one eye: no
+        self.assertIsNone(ve.pick_eye_pair(face, [left, (230, 230, 40, 30)]))      # a mouth: too low
+        self.assertIsNone(ve.pick_eye_pair(face, [left, (230, 140, 90, 90)]))      # far too big
+        box = ve.eyes_box(left, right, 400, 400)
+        self.assertAlmostEqual(box[0], (130 + 272) / 2 / 400)                      # centred between them
+        self.assertGreater(box[2], (272 - 130) / 400)                              # with room round them
+
+    def test_detector_loads_and_finds_nothing_in_a_blank(self):
+        import numpy as np
+        import vis_eyes as ve
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "blank.png"
+            Image.fromarray(np.full((300, 400, 3), 128, np.uint8)).save(p)
+            self.assertIsNone(ve._Detector().find(p))
+
+    def test_view_goes_from_whole_picture_to_the_eyes(self):
+        from vis_core import eye_view
+        m = layer_matrix(1.0, 16 / 9, "contain")                  # a square picture, letterboxed
+        box = (0.6, 0.3, 0.3, 0.08)
+        m0, at0 = eye_view(m, box, 0.0)
+        self.assertEqual((m0, at0), (tuple(m), (0.5, 0.5)))         # starts as the whole picture
+        m1, at1 = eye_view(m, box, 1.0)
+        self.assertAlmostEqual(abs(m1[0]) + abs(m1[2]), 0.3, places=6)  # ends with the eyes filling the width
+        self.assertAlmostEqual(at1[0], 0.6)
+        self.assertAlmostEqual(at1[1], 0.7)                          # y flipped: textures are bottom row first
+        _, near_edge = eye_view(m, (0.97, 0.5, 0.3, 0.1), 1.0)
+        self.assertAlmostEqual(near_edge[0], 0.85)                    # never shows past the picture's edge
+        mm, atm = eye_view(layer_matrix(1.0, 16 / 9, "contain", 0, True), box, 1.0)
+        self.assertAlmostEqual(atm[0], 0.6)                          # mirrored: still on the same eyes
+        self.assertLess(mm[0], 0)
+        tiny, _ = eye_view(m, (0.5, 0.5, 0.01, 0.01), 1.0)
+        self.assertAlmostEqual(abs(tiny[0]) + abs(tiny[2]), (16 / 9) / 8)  # never closer than 8 times
+
+    def test_finder_answers_at_once_and_remembers(self):
+        import vis_eyes as ve
+        calls = []
+
+        def detect(path):
+            calls.append(path.name)
+            return (0.5, 0.4, 0.3, 0.1) if "face" in path.name else None
+
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "face.png").write_bytes(b"x")
+            (d / "tree.png").write_bytes(b"y")
+            f = ve.EyeFinder(d / "eyes.json", detect=detect)
+            self.assertIsNone(f.lookup(d / "face.png"))             # not looked at yet: no waiting
+            f.want([d / "tree.png"])
+            f.wait()
+            self.assertEqual(f.lookup(d / "face.png"), (0.5, 0.4, 0.3, 0.1))
+            self.assertIsNone(f.lookup(d / "tree.png"))
+            again = ve.EyeFinder(d / "eyes.json", detect=detect)   # next night: from eyes.json
+            self.assertEqual(again.lookup(d / "face.png"), (0.5, 0.4, 0.3, 0.1))
+            again.wait()
+            self.assertEqual(sorted(calls), ["face.png", "tree.png"])  # each picture looked at once
+
+    def test_shuffle_zooms_one_in_ten_pictures_with_eyes_for_twice_as_long(self):
+        import random
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "clips").mkdir()
+            (d / "art").mkdir()
+            for n in ("face.png", "tree.png"):
+                (d / "art" / n).write_bytes(b"x")
+            eyes = lambda p: (0.5, 0.4, 0.3, 0.1) if p.name == "face.png" else None
+            sh = vs.Shuffle(d / "clips", d / "shuffle.db", art_folder=d / "art", image_bars=16,
+                            rng=random.Random(5), eyes_of=eyes, eye_chance=10)
+            self.addCleanup(sh.close)
+            picks = [sh._choose(0, None, 120) for _ in range(4000)]
+            faces = [p for p in picks if p.name == "art/face.png"]
+            zoomed = [p for p in faces if p.eyes]
+            self.assertTrue(0.07 < len(zoomed) / len(faces) < 0.13)        # about 1 in 10
+            self.assertTrue(all(p.bars == 32 for p in zoomed))              # twice as long
+            self.assertTrue(all(p.bars == 16 and p.eyes is None for p in picks if p not in zoomed))
+            self.assertEqual(sh._choose(0, 20, 120).bars <= 20, True)       # still cut to fit a gap
+            sh.eye_chance = 0
+            self.assertFalse(any(sh._choose(0, None, 120).eyes for _ in range(200)))  # 0 turns it off
+
+
 class TestShuffle(unittest.TestCase):
     """At 120 BPM a bar is 2 seconds, so a clip's seconds / 2 = its bars."""
 

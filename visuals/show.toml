@@ -60,6 +60,7 @@ skip_note = 61
 image_bars = 16         # how long a picture stays up (16 bars: two full turns of the color mirroring)
 max_clip_bars = 16      # longest a clip plays before the next piece
 skip_fade_beats = 1     # fade when skipping
+eye_chance = 10         # about 1 in 10 pictures with human eyes zooms slowly in to them and stays twice as long (0 = never)
 
 # One [[song]] per MPC program change number. Items map a note on the
 # visual channel to an image or a video clip. Velocity sets intensity.

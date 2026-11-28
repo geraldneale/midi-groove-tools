@@ -37,6 +37,7 @@ class Pick:
     bars: int
     start: float  # beat it starts on
     end: float    # beat it hands over on
+    eyes: tuple | None = None  # (cx, cy, w, h) of a pair of eyes to zoom slowly into, else None
 
     def __repr__(self):
         return f"Pick({self.name}, {self.bars} bars)"
@@ -66,7 +67,7 @@ def bars_for(seconds, bpm, max_bars):
 class Shuffle:
     def __init__(self, clips_folder, db_path, art_folder=None, skip_files=(), image_bars=16,
                  max_clip_bars=16, mode_offset=MODE_OFFSET, rng=None, seconds_of=clip_seconds,
-                 now=time.time):
+                 now=time.time, eyes_of=None, eye_chance=10):
         self.clips_folder, self.db_path = Path(clips_folder), Path(db_path)
         self.art_folder = Path(art_folder) if art_folder else None
         self.skip_files = {Path(f).resolve() for f in skip_files}  # e.g. the fallback image
@@ -74,6 +75,9 @@ class Shuffle:
         self.max_clip_bars, self.mode_offset = max_clip_bars, mode_offset
         self.rng = rng or random.Random()
         self.seconds_of, self.now = seconds_of, now
+        # eye zoom: eyes_of(path) gives a picture's eyes box at once (or None); about 1 in
+        # eye_chance pictures with eyes zooms slowly into them and stays twice as long
+        self.eyes_of, self.eye_chance = eyes_of, eye_chance
         self.db = sqlite3.connect(str(self.db_path))
         self.db.execute("CREATE TABLE IF NOT EXISTS plays (name TEXT PRIMARY KEY, count INTEGER, "
                         "seconds REAL, last TEXT)")
@@ -142,9 +146,14 @@ class Shuffle:
         name = (fits or least)[0]
         path, kind, _, _ = pool[name]
         bars = self._bars(pool[name], bpm)
+        eyes = None
+        if kind == "image" and self.eyes_of is not None and self.eye_chance > 0:
+            box = self.eyes_of(path)
+            if box and self.rng.random() < 1.0 / self.eye_chance:
+                eyes, bars = tuple(box), bars * 2
         if room_bars is not None:
             bars = max(1, min(bars, room_bars))  # the last one in a gap is cut to fit
-        return Pick(name, path, kind, bars, start, start + 4 * bars)
+        return Pick(name, path, kind, bars, start, start + 4 * bars, eyes)
 
     def _bars(self, entry, bpm):
         _, kind, secs, _ = entry

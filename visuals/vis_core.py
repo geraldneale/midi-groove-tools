@@ -191,6 +191,29 @@ def turn_in(beats_since, hold_bars, fade_bars):
     return t * t * (3 - 2 * t)
 
 
+def eye_view(m, box, progress, max_zoom=8.0):
+    """The eye zoom: the layer's fit matrix m (column major mat2, screen offset -> texture
+    offset) and the texture point at the screen centre, progress 0..1 of the way from the
+    whole picture to both eyes filling the screen. box is (cx, cy, w, h), fractions of the
+    picture with y down from the top. Returns (matrix, (at_x, at_y)); the view never leaves
+    the picture."""
+    cx, cy, bw, bh = box
+    tx, ty = cx, 1.0 - cy                               # textures run bottom row first
+    vis_w, vis_h = abs(m[0]) + abs(m[2]), abs(m[1]) + abs(m[3])  # texture seen at zoom 1
+    z_end = min(max_zoom, max(1.0, min(vis_w / max(bw, 1e-6), vis_h / max(bh, 1e-6))))
+    t = min(1.0, max(0.0, progress))
+    t = t * t * (3 - 2 * t)
+    z = z_end ** t                                      # steady feel: the same ratio per beat
+    s = 0.0 if z_end <= 1.0 else (1 - 1 / z) / (1 - 1 / z_end)
+    at = []
+    for c, vis in ((tx, vis_w), (ty, vis_h)):
+        a = 0.5 + (c - 0.5) * s
+        half = vis / (2 * z)
+        lo, hi = min(half, 1 - half), max(half, 1 - half)
+        at.append(min(hi, max(lo, a)))
+    return tuple(v / z for v in m), tuple(at)
+
+
 def one_in(rng, n):
     """True about once in every n calls (n <= 0: never)."""
     return n > 0 and rng.random() < 1.0 / n
@@ -246,7 +269,7 @@ DEFAULT_OUTPUT = {"width": 1920, "height": 1080, "preview_width": 1280,
                   "original_bars": 4, "original_fade_bars": 2,
                   "twist_chance": 16, "generate": True}
 DEFAULT_SHUFFLE = {"enabled": True, "note": 60, "skip_note": 61, "clips": "clips", "art": "art",
-                   "image_bars": 16, "max_clip_bars": 16, "skip_fade_beats": 1.0}
+                   "image_bars": 16, "max_clip_bars": 16, "skip_fade_beats": 1.0, "eye_chance": 10}
 DEFAULT_CC = {"zoom": 1, "hue": 2, "kaleido": 3, "feedback": 4, "rgb_split": 5,
               "brightness": 7, "drift": 8, "shimmer": 9,
               "mirror": 10, "true_angle": 11}

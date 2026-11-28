@@ -28,8 +28,9 @@ import rtmidi
 
 from vis_core import (FRACTAL_KINDS, GENERATED_KINDS, PALETTES, TEXT_KINDS, Item, MidiState,
                       beat_pulse, decay, dive_zoom, generated_item, julia_c,
-                      layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in)
+                      layer_matrix, load_show, one_in, pick_twist, roll_pulse, turn_in, eye_view)
 from vis_color import OKHSL_GLSL
+from vis_eyes import EyeFinder
 from vis_media import ArraySource, ClipPool, ClipSource, ImageSource, is_colorless
 from vis_shuffle import Shuffle
 from vis_text import TextScreen, make_feed
@@ -48,6 +49,7 @@ uniform sampler2D tex_prev;
 uniform sampler2D tex_fb;
 uniform mat2 fit_cur;   // screen offset -> texture offset (fit, mirror, turn)
 uniform mat2 fit_prev;
+uniform vec2 at_cur, at_prev;   // texture point at the screen centre (0.5, 0.5 unless zooming to eyes)
 uniform float gain_cur, gain_prev, xfade, zoom, hue, kaleido, feedback;
 uniform float rgb_split, brightness, drift, time;
 uniform float mirror_amount, mirror_angle;
@@ -92,8 +94,8 @@ vec3 colorize(vec3 c) {
     return okhsl_to_srgb(vec3(fract(col_hue + l * col_span), col_sat, mix(col_low, col_high, l)));
 }
 
-vec3 layer(sampler2D t, mat2 fit, vec2 p, float split) {
-    vec2 q = fit * (p - 0.5) + 0.5;
+vec3 layer(sampler2D t, mat2 fit, vec2 at, vec2 p, float split) {
+    vec2 q = fit * (p - 0.5) + at;
     vec2 o = fit * vec2(split, 0.0);
     vec2 inside = step(vec2(0.0), q) * step(q, vec2(1.0));  // black outside the piece
     return vec3(texture(t, q + o).r, texture(t, q).g, texture(t, q - o).b) * inside.x * inside.y;
@@ -104,8 +106,8 @@ void main() {
     p += drift * 0.03 * vec2(sin(time * 0.11), cos(time * 0.07));
     p = kal(p + 0.5, kaleido);
     float s = rgb_split * 0.012;
-    vec3 a = layer(tex_cur, fit_cur, p, s) * gain_cur;
-    vec3 b = layer(tex_prev, fit_prev, p, s) * gain_prev;
+    vec3 a = layer(tex_cur, fit_cur, at_cur, p, s) * gain_cur;
+    vec3 b = layer(tex_prev, fit_prev, at_prev, p, s) * gain_prev;
     // near whites in color pieces keep their own look: white paper stays white through the turning
     float ka = colorize_cur > 0.5 ? 0.0 : white_keep(a, keep_white);
     float kb = colorize_prev > 0.5 ? 0.0 : white_keep(b, keep_white);
@@ -434,8 +436,12 @@ class Show:
         self.shuffle = None
         if sc.get("enabled"):
             skip = [o["fallback"]] if o["fallback"] else []
+            self.eyes = EyeFinder(show.base / "eyes.json") if int(sc["eye_chance"]) > 0 else None
             self.shuffle = Shuffle(sc["clips"], show.base / "shuffle.db", art_folder=sc["art"], skip_files=skip,
-                                   image_bars=int(sc["image_bars"]), max_clip_bars=int(sc["max_clip_bars"]))
+                                   image_bars=int(sc["image_bars"]), max_clip_bars=int(sc["max_clip_bars"]),
+                                   eyes_of=self.eyes.lookup if self.eyes else None, eye_chance=int(sc["eye_chance"]))
+            if self.eyes:  # look for eyes in every picture now, in the background
+                self.eyes.want(e[0] for e in self.shuffle.pool().values() if e[1] == "image")
             print(f"shuffle: note {sc['note']} fills a gap (velocity = bars), note {sc['skip_note']} or N skips, "
                   f"X drops a piece for good; {len(self.shuffle.pool())} pieces in {sc['clips'].name} and {sc['art'].name}")
         self.rng = random.Random()
@@ -556,7 +562,10 @@ class Show:
 
     def show_pick(self, pick, now, fade=None):
         self.trigger(self.item_for(pick), 1.0, now, fade)
-        print(f"shuffle: {pick.name} for {pick.bars} bars")
+        if pick.eyes and type(self.cur) is Layer:
+            self.cur.eyes = (pick.eyes, self.beat_clock, 0.75 * 4 * pick.bars)
+            self.showing += " (eyes)"
+        print(f"shuffle: {pick.name} for {pick.bars} bars" + (", zooming in to the eyes" if pick.eyes else ""))
         nxt = self.shuffle.upcoming
         if nxt is not None and nxt.kind == "clip":  # open the next clip ahead of time
             it = self.item_for(nxt)
@@ -650,8 +659,14 @@ class Show:
         set_u(p, "tex_cur", 0)
         set_u(p, "tex_prev", 1)
         set_u(p, "tex_fb", 2)
-        set_u(p, "fit_cur", a.fit(self.aspect))
-        set_u(p, "fit_prev", b.fit(self.aspect))
+        for which, layer in (("cur", a), ("prev", b)):
+            m, at = layer.fit(self.aspect), (0.5, 0.5)
+            eyes = getattr(layer, "eyes", None)
+            if eyes is not None:  # the eye zoom: in over the first three quarters, then hold
+                box, start, beats = eyes
+                m, at = eye_view(m, box, (self.beat_clock - start) / max(beats, 1e-6))
+            set_u(p, "fit_" + which, m)
+            set_u(p, "at_" + which, at)
         set_u(p, "gain_cur", a.gain)
         set_u(p, "gain_prev", b.gain)
         set_u(p, "xfade", xf)
