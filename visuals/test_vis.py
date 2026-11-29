@@ -603,6 +603,20 @@ class TestBlackout(unittest.TestCase):
         self.assertEqual(blackout_fill_color("lines", (0, 0, 0), (230, 230, 230)), (230 / 255,) * 3)  # melts into the grid
         self.assertEqual(blackout_fill_color("lines", (0, 0, 0), None), (0.0, 0.0, 0.0))           # lines the background's color
 
+    def test_fill_never_spills_into_a_cell_left_out(self):
+        import random
+        import numpy as np
+        import vis_media as vm
+        img = np.zeros((400, 600, 3), np.uint8)                    # black background
+        img[50:350, 100:500] = (38, 34, 34)                        # the piece: dark lines
+        img[60:195, 110:295] = (200, 60, 60)                       # a colored cell
+        img[60:195, 305:490] = (0, 0, 0)                           # a cell already black: left out
+        img[205:340, 110:295] = (60, 160, 220)
+        img[205:340, 305:490] = (230, 180, 40)
+        ranks = vm.blackout_ranks(img, share=1.0, rng=random.Random(1))
+        self.assertTrue((ranks[65:190, 310:485] == 0).all())       # the black cell gets no fill at all
+        self.assertTrue(ranks[127, 297] > 0)                       # but the line beside it does
+
     def test_nothing_to_find_in_a_plain_picture(self):
         import numpy as np
         import vis_media as vm

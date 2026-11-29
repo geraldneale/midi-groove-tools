@@ -59,11 +59,13 @@ def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
     deepest = np.zeros(n, np.float32)
     np.maximum.at(deepest, labels.ravel(), depth.ravel())
     ok = []
+    thin = np.zeros(n, bool)   # the grid lines' own flat middles
     for i in range(1, n):
         x, y, cw, ch, area = stats[i]
         if area < min_area or x == 0 or y == 0 or x + cw >= sw or y + ch >= sh:
             continue  # specks, and the background round the piece
         if deepest[i] < 0.06 * max(cw, ch):
+            thin[i] = True
             continue  # thin and spread out: the lines themselves, not a cell
         means[i] = small[labels == i].mean(axis=0)
         if np.abs(means[i] - ground).max() < 30:
@@ -79,9 +81,12 @@ def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
     keep[ok] = True
     grown = np.where(keep[labels], labels, 0).astype(np.uint16)
     px = small.astype(np.float32)
+    # a fill may only ever reach onto lines and soft edges, never into another cell (one left
+    # out because it's already the background's color, say)
+    linelike = (labels == 0) | thin[labels]
     for _ in range(8):
         near = cv2.dilate(grown, np.ones((3, 3), np.uint8))
-        todo = (grown == 0) & (near > 0)
+        todo = (grown == 0) & (near > 0) & linelike
         if not todo.any():
             break
         c = px[todo]
@@ -94,7 +99,7 @@ def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
     # overlap can't be seen, and no light rim is left between a filled cell and its line
     reach = max(2, int(0.006 * max(sh, sw)))
     spill = cv2.dilate(grown, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1,) * 2))
-    grown = np.where(grown == 0, spill, grown)
+    grown = np.where((grown == 0) & linelike, spill, grown)
     rng.shuffle(ok)
     pick = ok[:max(1, round(len(ok) * share))]
     ranks = np.zeros(n, np.uint8)
