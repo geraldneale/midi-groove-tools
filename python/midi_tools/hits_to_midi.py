@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from midi_clean import write_midi
 
+MIN_GAP = {'kick': 0.08}   # s: a kick's boom swells again about 30 ms after its click
 BANDS = {                  # Hz: where the band's attack shows best
     'kick': (40, 120),
     'snare': (180, 6000),
@@ -59,6 +60,13 @@ def find_hits(x, sr, lo, hi, sens=1.0, min_gap=0.025):
     hop = max(1, int(0.001 * sr))                      # 1 ms envelope
     n = len(y) // hop
     env = np.abs(y[:n * hop]).reshape(n, hop).max(axis=1)
+    if lo < 150:
+        # a low band's waveform is slow: 1 ms peaks dip at every half cycle of a 50 Hz boom,
+        # and each dip and rise would read as a new hit. Hold the peak over one cycle first.
+        # Held forward only, so the start of each hit stays where it was.
+        w = max(3, int(1000 / lo))
+        pad = np.pad(env, (w - 1, 0), mode='edge')
+        env = np.lib.stride_tricks.sliding_window_view(pad, w).max(axis=1)
     sm = np.convolve(env, np.ones(3) / 3, 'same')
     other = None
     if lo >= 150:                                      # a kick leaks its click into higher bands:
@@ -129,6 +137,9 @@ def main():
     p.add_argument('--band', default='snare', help='kick, snare, hat, or LOW-HIGH in Hz (default snare)')
     p.add_argument('--note', type=int, help='MIDI note to write (default 38 snare, 36 kick, 42 hat)')
     p.add_argument('--sens', type=float, default=1.0, help='higher finds quieter hits (default 1.0)')
+    p.add_argument('--min-gap', type=float, metavar='MS',
+                   help='shortest time between two hits, in ms (default 80 for kick, 25 otherwise); '
+                        'raise it if every hit shows up twice')
     p.add_argument('--lead-bars', type=int, default=2, help='empty bars before beat 1 (default 2)')
     p.add_argument('-o', help='output file (default <wav>_<band>.mid)')
     a = p.parse_args()
@@ -141,6 +152,7 @@ def main():
         except ValueError:
             sys.exit('--band must be kick, snare, hat, or LOW-HIGH in Hz')
         note = a.note or 38
+    gap = a.min_gap / 1000 if a.min_gap else MIN_GAP.get(a.band, 0.025)
     x, sr = read_mono(a.wav)
     beat = 60 / a.bpm
     bar = 4 * beat
@@ -150,7 +162,7 @@ def main():
         t0 = max(0.0, a.first + (b0 - 1) * bar - 0.05)
         t1 = min(t1, a.first + b1 * bar)
     seg = x[int(t0 * sr):int(t1 * sr)]
-    hits = [(t + t0, lv) for t, lv in find_hits(seg, sr, lo, hi, a.sens)]
+    hits = [(t + t0, lv) for t, lv in find_hits(seg, sr, lo, hi, a.sens, gap)]
     if a.bars:
         hits = [h for h in hits if h[0] >= a.first + (b0 - 1) * bar - 0.02]
     if not hits:

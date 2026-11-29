@@ -216,6 +216,44 @@ def hits_test(check):
         check(min(nn['start'] for nn in notes) >= 8 * tpb + 4 * 4 * tpb - tpb // 8, 'first hit lands at bar 5 after the 2 bar lead-in (file bar 7)')
 
 
+def kick_test(check):
+    """hits_to_midi.py --band kick on a fake kick stem whose boom swells again 35 ms after
+    the click, as many dance kicks do: one note per kick, not two."""
+    from midi_clean import read_midi
+    rng = np.random.default_rng(12)
+    sr, bpm, first = 44100, 109.45, 0.401
+    beat = 60 / bpm
+    tt = np.arange(int(0.3 * sr)) / sr
+    d = int(0.035 * sr)
+    boom = np.zeros_like(tt)
+    boom[d:] = 0.5 * np.sin(2 * np.pi * 50 * tt[:-d]) * np.exp(-tt[:-d] * 10)
+    kick = np.sin(2 * np.pi * 90 * tt) * np.exp(-tt * 90) + boom
+    n = int((first + 6 * 4 * beat) * sr)
+    x = np.zeros(n)
+    truth = []
+    for k in range(16):                                   # bars 2 to 5, one kick a beat
+        t = first + (4 + k) * beat + rng.normal(0, 0.006)
+        i = int(t * sr)
+        x[i:i + len(kick)] += (1.0 if k % 4 == 0 else 0.6) * kick[:n - i]
+        truth.append(t)
+    x /= np.abs(x).max() * 1.1
+    with tempfile.TemporaryDirectory() as dd:
+        with wave.open(os.path.join(dd, 'kick.wav'), 'wb') as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+            w.writeframes((x * 32767).astype('<i2').tobytes())
+        run(dd, os.path.join(HERE, 'hits_to_midi.py'), 'kick.wav', '--bpm', str(bpm),
+            '--first', str(first), '--band', 'kick')
+        tpb, notes, metas, other = read_midi(os.path.join(dd, 'kick_kick.mid'))
+        print('hits_to_midi --band kick on a kick whose boom swells again')
+        check(len(notes) == len(truth), f'one note per kick, no doubles ({len(notes)} of {len(truth)})')
+        if len(notes) == len(truth):
+            got = np.array(sorted(first + (nn['start'] / tpb - 8) * beat for nn in notes))
+            err = np.abs(got - np.array(truth)) * 1000
+            check(err.max() < 12, f'kick times kept: worst {err.max():.1f} ms off')
+            v = [nn['vel'] for nn in sorted(notes, key=lambda m: m['start'])]
+            check(v[0] > v[1] + 5, f'downbeat accent kept in velocities ({v[0]} vs {v[1]})')
+
+
 def clock_test(check):
     """clock_check.py on a fake MPC clock: 120 BPM, 0.3 ms jitter, a stop and restart,
     then a change to 126 BPM, with one dropped tick and one doubled tick."""
@@ -536,6 +574,7 @@ def main():
     break_test(check)
     minus_test(check)
     hits_test(check)
+    kick_test(check)
     clock_test(check)
     stem_test(check)
     pad_test(check)
