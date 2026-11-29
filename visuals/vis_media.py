@@ -59,14 +59,17 @@ def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
     deepest = np.zeros(n, np.float32)
     np.maximum.at(deepest, labels.ravel(), depth.ravel())
     ok = []
-    thin = np.zeros(n, bool)   # the grid lines' own flat middles
+    solid = np.zeros(n, bool)   # real areas a fill must never enter: other cells, the background
     for i in range(1, n):
         x, y, cw, ch, area = stats[i]
-        if area < min_area or x == 0 or y == 0 or x + cw >= sw or y + ch >= sh:
-            continue  # specks, and the background round the piece
+        if x == 0 or y == 0 or x + cw >= sw or y + ch >= sh:
+            solid[i] = True
+            continue  # the background round the piece
+        if area < min_area:
+            continue  # specks on the lines: fine to cover
         if deepest[i] < 0.06 * max(cw, ch):
-            thin[i] = True
             continue  # thin and spread out: the lines themselves, not a cell
+        solid[i] = True
         means[i] = small[labels == i].mean(axis=0)
         if np.abs(means[i] - ground).max() < 30:
             continue  # already the background color: filling it would change nothing
@@ -83,7 +86,7 @@ def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
     px = small.astype(np.float32)
     # a fill may only ever reach onto lines and soft edges, never into another cell (one left
     # out because it's already the background's color, say)
-    linelike = (labels == 0) | thin[labels]
+    linelike = ~solid[labels]   # lines, their soft edges and specks on them
     for _ in range(8):
         near = cv2.dilate(grown, np.ones((3, 3), np.uint8))
         todo = (grown == 0) & (near > 0) & linelike
@@ -98,8 +101,9 @@ def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
     # then spill a little onto the lines all round: the fill is the lines' color, so the
     # overlap can't be seen, and no light rim is left between a filled cell and its line
     reach = max(2, int(0.006 * max(sh, sw)))
-    spill = cv2.dilate(grown, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1,) * 2))
-    grown = np.where((grown == 0) & linelike, spill, grown)
+    for _ in range(reach):  # one pixel at a time, so each line pixel goes to the nearest cell
+        spill = cv2.dilate(grown, np.ones((3, 3), np.uint8))
+        grown = np.where((grown == 0) & linelike, spill, grown)
     rng.shuffle(ok)
     pick = ok[:max(1, round(len(ok) * share))]
     ranks = np.zeros(n, np.uint8)
