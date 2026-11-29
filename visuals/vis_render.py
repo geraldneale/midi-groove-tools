@@ -455,7 +455,9 @@ class Show:
         self.clip_pool = ClipPool()
         self.song = None
         self.select_song(0)
-        self.mirror_beats = 0.0
+        self.mirror_beats = 0.0   # how far the color mirroring has travelled, in beats (either way)
+        self.mirror_dir = 1.0     # which way it's turning: each new picture picks one at random,
+        self.mirror_flip_at = None  # and it swings the other way every mirror_flip_bars
         self.beat_clock = 0.0  # beats since start, from the band's tempo; the shuffle counts bars on it
         self.fade_len = float(o["crossfade"])
         sc = show.shuffle
@@ -525,6 +527,9 @@ class Show:
             print(f"trigger failed for note {item.note}: {e}", file=sys.stderr)
             return
         self.decide_colorize(layer, item)
+        if type(layer) is Layer and item is not None and self.show.output["mirror_random_dir"]:
+            self.mirror_dir = self.rng.choice((-1.0, 1.0))   # a new picture: either way round
+            self.mirror_flip_at = None
         if type(layer) is Layer and item is not None:  # pictures and clips open in their own colors,
             if not turns_from_start(item.path, self.show.output["turn_from_start"]):  # unless listed
                 layer.born = self.beat_clock
@@ -764,7 +769,14 @@ class Show:
         # color mirroring: the true hue pair travels once round every mirror_bars (0 = hold still,
         # so the true_angle knob alone aims it)
         bars = float(o["mirror_bars"])
-        self.mirror_beats += dt * self.state.bpm / 60.0
+        flip = float(o["mirror_flip_bars"]) * 4.0
+        if flip > 0:
+            if self.mirror_flip_at is None:
+                self.mirror_flip_at = self.beat_clock + flip
+            elif self.beat_clock >= self.mirror_flip_at:
+                self.mirror_dir = -self.mirror_dir
+                self.mirror_flip_at += flip
+        self.mirror_beats += self.mirror_dir * dt * self.state.bpm / 60.0
         self.beat_clock += dt * self.state.bpm / 60.0
         if self.shuffle is not None and self.shuffle.active:
             pick = self.shuffle.update(self.beat_clock, self.state.bpm)

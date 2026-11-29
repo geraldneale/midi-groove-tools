@@ -27,6 +27,8 @@ original_fade_bars = 2  # then the turning eases in over this many bars
 never_mirror = ["pads_"]  # pictures whose names start like this are never mirrored (writing on them)
 dance = []               # pictures whose names start like this flip left to right on the beat, e.g. ["psmith1"]
 dance_beats = 2          # how often they flip: 2 = every half bar, 4 = every bar
+mirror_random_dir = true # each new picture turns its colors one way or the other, at random
+mirror_flip_bars = 16    # and the turning swings the other way every 16 bars (0 = never)
 turn_from_start = ["lozenge_"]  # pictures whose names start like this turn colors at once
 blackout = ["lozenge_"]  # pictures whose names start like this have cells fade to black one by one
 blackout_on = "snare"    # the drum hit that darkens the next cell: "kick", "snare" or "hat"
