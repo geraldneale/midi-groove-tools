@@ -133,8 +133,15 @@ void main() {
     if (mirror_prev > 0.5) b = mix(b, hue_rotate(b, hue), turn_prev);
     a = mix(a, a0, ka);
     b = mix(b, b0, kb);
-    a = mix(a, fill_cur, dark(mask_cur, fit_cur, at_cur, p, black_cur));
-    b = mix(b, fill_prev, dark(mask_prev, fit_prev, at_prev, p, black_prev));
+    // filled cells cover each color layer where that layer is sampled, so the shimmer's
+    // red / blue split never lets a sliver of the cell's own color show round the fill
+    vec2 sx = vec2(s, 0.0);
+    vec3 da = vec3(dark(mask_cur, fit_cur, at_cur, p + sx, black_cur), dark(mask_cur, fit_cur, at_cur, p, black_cur),
+                   dark(mask_cur, fit_cur, at_cur, p - sx, black_cur));
+    vec3 db = vec3(dark(mask_prev, fit_prev, at_prev, p + sx, black_prev), dark(mask_prev, fit_prev, at_prev, p, black_prev),
+                   dark(mask_prev, fit_prev, at_prev, p - sx, black_prev));
+    a = mix(a, fill_cur, da);
+    b = mix(b, fill_prev, db);
     vec3 col = mix(b, a, xfade);
     vec3 fb = texture(tex_fb, (uv - 0.5) * 0.985 + 0.5).rgb;  // trails are already mirrored
     col = mix(col, max(col, fb * 0.96), feedback);
