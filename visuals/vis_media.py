@@ -30,7 +30,7 @@ def is_colorless(frame, limit=12, share=98):
     return float(np.percentile(chroma, share)) <= limit
 
 
-def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
+def blackout_ranks(frame, share=0.34, rng=None, max_side=2048, cores=False):
     """For the blackout: find the flat cells of a picture (areas of steady color between
     lines, like a Mondrian grid) and pick about `share` of them, in random order. Returns a
     uint8 array the size of frame: 0 for pixels that stay lit, 1, 2, 3 ... for the cell that
@@ -110,9 +110,21 @@ def blackout_ranks(frame, share=0.34, rng=None, max_side=2048):
     for r, i in enumerate(pick[:255], 1):
         ranks[i] = r
     out = ranks[grown]
+    if cores:
+        # where a fill may never reach: the solid inside of every cell (filled or not, and the
+        # background round the piece), a few pixels in from its edge. Everywhere else (the
+        # lines, soft edges, specks) the shader lets a filled cell next to it darken it, so no
+        # rim of the cell's old color can show
+        inset = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1,) * 2)
+        lab = np.where(solid[labels] | (grown > 0), np.where(grown > 0, grown, labels.astype(np.uint16) + 30000), 0)
+        lab = lab.astype(np.float32)
+        same = (cv2.erode(lab, inset) == lab) & (cv2.dilate(lab, inset) == lab) & (lab > 0)
+        core = same.astype(np.uint8)
     if k < 1:
         out = cv2.resize(out, (w, h), interpolation=cv2.INTER_NEAREST)
-    return out
+        if cores:
+            core = cv2.resize(core, (w, h), interpolation=cv2.INTER_NEAREST)
+    return (out, core) if cores else out
 
 
 def line_color(frame, ranks):

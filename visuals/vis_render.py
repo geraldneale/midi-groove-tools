@@ -105,10 +105,29 @@ vec3 layer(sampler2D t, mat2 fit, vec2 at, vec2 p, float split) {
     return vec3(texture(t, q + o).r, texture(t, q).g, texture(t, q - o).b) * inside.x * inside.y;
 }
 
-float dark(sampler2D m, mat2 fit, vec2 at, vec2 p, vec3 bl) {   // same sum as blackout_dark
-    float rank = floor(texture(m, fit * (p - 0.5) + at).r * 255.0 + 0.5);
+float cell_dark(float rank, vec3 bl) {   // same sum as blackout_dark
     if (rank < 0.5 || rank > bl.z + 0.5 || bl.x <= 0.0 || bl.y < 1.0) return 0.0;
     return smoothstep(0.0, 1.0, clamp(bl.x - rank + 1.0, 0.0, 1.0));   // filled cells stay filled
+}
+
+float dark(sampler2D m, mat2 fit, vec2 at, vec2 p, vec3 bl) {
+    if (bl.x <= 0.0) return 0.0;
+    vec2 q = fit * (p - 0.5) + at;
+    vec2 here = texture(m, q).rg * 255.0;
+    float d = cell_dark(floor(here.r + 0.5), bl);
+    if (here.g > 0.5) return d;   // the solid inside of a cell: only its own fill
+    // lines and edges: as dark as the darkest filled cell just round them, so nothing of a
+    // filled cell's old color is left showing at its edge, however the picture was smoothed
+    vec2 px = 1.0 / vec2(textureSize(m, 0));
+    float r = max(2.0, 0.004 * float(max(textureSize(m, 0).x, textureSize(m, 0).y)));
+    for (int i = 0; i < 12; i++) {
+        float ang = 6.2831853 * float(i) / 12.0;
+        for (int j = 1; j <= 2; j++) {
+            vec2 off = vec2(cos(ang), sin(ang)) * r * float(j) * 0.5 * px;
+            d = max(d, cell_dark(floor(texture(m, q + off).r * 255.0 + 0.5), bl));
+        }
+    }
+    return d;
 }
 
 void main() {
@@ -549,13 +568,14 @@ class Show:
         """Cells of this picture fade to black one by one (see blackout_ranks)."""
         key = str(item.path)
         if key not in self.blackout_cache:
-            ranks = blackout_ranks(layer.src.frame, 1.0, self.rng)  # every cell, in a random order
-            self.blackout_cache[key] = ranks
-        ranks = self.blackout_cache[key]
-        if ranks is None:
+            found = blackout_ranks(layer.src.frame, 1.0, self.rng, cores=True)  # every cell, random order
+            self.blackout_cache[key] = found
+        found = self.blackout_cache[key]
+        if found is None:
             return
+        ranks, core = found
         h, w = ranks.shape
-        layer.mask = self.ctx.texture((w, h), 1, np.ascontiguousarray(ranks).tobytes())
+        layer.mask = self.ctx.texture((w, h), 2, np.ascontiguousarray(np.dstack([ranks, core])).tobytes())
         layer.mask.filter = (moderngl.NEAREST, moderngl.NEAREST)
         layer.mask.repeat_x = layer.mask.repeat_y = False
         n = int(ranks.max())
