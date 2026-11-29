@@ -573,7 +573,7 @@ class TestBlackout(unittest.TestCase):
                 r = ranks[y0 + 42, x0 + 43]
                 if r:
                     self.assertTrue((ranks[y0 + 1:y0 + 84, x0 + 1:x0 + 86] == r).all())
-                    self.assertTrue(ranks[y0 - 3, x0 + 43] == r)              # spills a little onto the line
+                    self.assertTrue(ranks[y0 - 1, x0 + 43] == r)              # spills a little onto the line
                     self.assertFalse(ranks[y0 - 12, x0 + 43] == r)            # but never into the next cell
                 k += 1
         self.assertEqual(tuple(vm.ground_color(img)), (255.0, 255.0, 255.0))
@@ -615,7 +615,7 @@ class TestBlackout(unittest.TestCase):
         img[205:340, 305:490] = (230, 180, 40)
         ranks = vm.blackout_ranks(img, share=1.0, rng=random.Random(1))
         self.assertTrue((ranks[65:190, 310:485] == 0).all())       # the black cell gets no fill at all
-        self.assertTrue(ranks[127, 297] > 0)                       # but the line beside it does
+        self.assertTrue(ranks[127, 296] > 0)                       # but the line beside it does
 
     def test_nothing_to_find_in_a_plain_picture(self):
         import numpy as np

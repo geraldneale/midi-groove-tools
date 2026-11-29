@@ -119,7 +119,7 @@ float dark(sampler2D m, mat2 fit, vec2 at, vec2 p, vec3 bl) {
     // lines and edges: as dark as the darkest filled cell just round them, so nothing of a
     // filled cell's old color is left showing at its edge, however the picture was smoothed
     vec2 px = 1.0 / vec2(textureSize(m, 0));
-    float r = max(2.0, 0.004 * float(max(textureSize(m, 0).x, textureSize(m, 0).y)));
+    float r = 2.5;   // texels: just enough to cover a smoothed edge, no more
     for (int i = 0; i < 12; i++) {
         float ang = 6.2831853 * float(i) / 12.0;
         for (int j = 1; j <= 2; j++) {

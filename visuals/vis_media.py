@@ -100,7 +100,7 @@ def blackout_ranks(frame, share=0.34, rng=None, max_side=2048, cores=False):
         grown[idx[0][take], idx[1][take]] = near[todo][take]
     # then spill a little onto the lines all round: the fill is the lines' color, so the
     # overlap can't be seen, and no light rim is left between a filled cell and its line
-    reach = max(2, int(0.006 * max(sh, sw)))
+    reach = max(2, int(0.003 * max(sh, sw)))
     for _ in range(reach):  # one pixel at a time, so each line pixel goes to the nearest cell
         spill = cv2.dilate(grown, np.ones((3, 3), np.uint8))
         grown = np.where((grown == 0) & linelike, spill, grown)
