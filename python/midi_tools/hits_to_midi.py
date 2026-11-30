@@ -120,11 +120,17 @@ def find_hits(x, sr, lo, hi, sens=1.0, min_gap=0.025):
     return hits
 
 
-def velocities(levels, lo=20, hi=127):
-    """Peak levels to MIDI velocity on a log scale, loudest hit = hi."""
+def velocities(levels, lo=20, hi=127, curve='log'):
+    """Peak levels to MIDI velocity, loudest hit = hi.
+    log: a 36 dB range spread over lo..hi, good for showing dynamics in a DAW.
+    linear: velocity in proportion to level, so a sampler that plays velocity as
+    volume (the MPC does) gives back the same loudness differences."""
     lv = np.array(levels)
-    d = 20 * np.log10(np.maximum(lv / lv.max(), 1e-4))     # dB below the loudest
-    v = hi + d * (hi - lo) / 36                               # 36 dB range
+    if curve == 'linear':
+        v = hi * lv / lv.max()
+    else:
+        d = 20 * np.log10(np.maximum(lv / lv.max(), 1e-4))     # dB below the loudest
+        v = hi + d * (hi - lo) / 36                               # 36 dB range
     return np.clip(np.round(v), 1, 127).astype(int)
 
 
@@ -140,6 +146,9 @@ def main():
     p.add_argument('--min-gap', type=float, metavar='MS',
                    help='shortest time between two hits, in ms (default 80 for kick, 25 otherwise); '
                         'raise it if every hit shows up twice')
+    p.add_argument('--vel', choices=['log', 'linear'], default='log',
+                   help='how loudness becomes velocity: log (default) spreads 36 dB over the velocity range; '
+                        'linear keeps the real loudness differences when the MPC plays them back')
     p.add_argument('--lead-bars', type=int, default=2, help='empty bars before beat 1 (default 2)')
     p.add_argument('-o', help='output file (default <wav>_<band>.mid)')
     a = p.parse_args()
@@ -169,7 +178,7 @@ def main():
         sys.exit('no hits found; try --sens 2 or another --band')
 
     tpb = 960
-    vel = velocities([lv for _, lv in hits])
+    vel = velocities([lv for _, lv in hits], curve=a.vel)
     notes = []
     for (t, _), v in zip(hits, vel):
         tick = round(((t - a.first) / beat + a.lead_bars * 4) * tpb)

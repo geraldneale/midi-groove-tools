@@ -252,6 +252,15 @@ def kick_test(check):
             check(err.max() < 12, f'kick times kept: worst {err.max():.1f} ms off')
             v = [nn['vel'] for nn in sorted(notes, key=lambda m: m['start'])]
             check(v[0] > v[1] + 5, f'downbeat accent kept in velocities ({v[0]} vs {v[1]})')
+        run(dd, os.path.join(HERE, 'hits_to_midi.py'), 'kick.wav', '--bpm', str(bpm),
+            '--first', str(first), '--band', 'kick', '--vel', 'linear', '-o', 'kick_lin.mid')
+        tpb, notes, metas, other = read_midi(os.path.join(dd, 'kick_lin.mid'))
+        v = np.array([nn['vel'] for nn in sorted(notes, key=lambda m: m['start'])])
+        if len(v) == len(truth):
+            down, soft = v[0::4].mean(), np.delete(v, np.s_[0::4]).mean()
+            check(abs(soft / down - 0.6) < 0.06, f'--vel linear: soft kicks at 0.6 of the downbeat level get {soft / down:.2f} of its velocity ({soft:.0f} vs {down:.0f})')
+        else:
+            check(False, f'--vel linear: one note per kick ({len(v)} of {len(truth)})')
 
 
 def clock_test(check):
