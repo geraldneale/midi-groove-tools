@@ -380,6 +380,33 @@ def mpc_pattern_test(check):
         check('first note at bar 24.9990' in r.stdout, 'first note keeps its 2 ticks early (no quantizing)')
 
 
+def cc_ramp_test(check):
+    """cc_ramp.py into mpc_pattern.py: program at bar 1 replaces the header's, ramp exact and smooth."""
+    import json
+    print('cc-ramp into mpc-pattern (pedal preset + filter sweep)')
+    with tempfile.TemporaryDirectory() as d:
+        mid = os.path.join(d, 'sweep.mid')
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'cc_ramp.py'), mid, '--cc', '20', '--program', '5',
+                            '--ramp', '3-4:0-16', '--ramp', '7-8:16-0'], capture_output=True, text=True)
+        check(r.returncode == 0 and '33 CC values written' in r.stdout, 'ramp written: one value per change (33)')
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'mpc_pattern.py'), mid], capture_output=True, text=True)
+        check(r.returncode == 0 and 'MATCH: all 34 CCs and program changes identical' in r.stdout,
+              'pattern read back: every CC and the program change identical')
+        ev = json.load(open(os.path.join(d, 'sweep.mpcpattern')))['pattern']['events']
+        prog = [e for e in ev if e['type'] == 1 and e['1'] == 130]
+        check(len(prog) == 1 and prog[0]['time'] == 0 and round(float(prog[0]['2']) * 127) == 4,
+              'program 5 sits in the header at bar 1 (one program change, not two)')
+        cc = [(e['time'], round(float(e['2']) * 127)) for e in ev if e['type'] == 1 and e['1'] == 20]
+        check(cc[0] == (2 * 3840, 0) and cc[16][1] == 16 and 3 * 3840 < cc[16][0] <= 4 * 3840,
+              'first ramp: 0 at bar 3 (960 per beat), 16 reached by the end of bar 4')
+        check(cc[-1][1] == 0 and 7 * 3840 < cc[-1][0] <= 8 * 3840 and all(b[0] - a[0] >= 240 for a, b in zip(cc, cc[1:])),
+              'second ramp ends at 0 at the end of bar 8; never more than one value per 16th')
+        check(all(abs(b[1] - a[1]) == 1 for a, b in zip(cc[:17], cc[1:17])), 'ramp is smooth: steps of 1')
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'cc_ramp.py'), mid, '--cc', '20', '--ramp', '5-8:0-10',
+                            '--ramp', '7-9:10-0'], capture_output=True, text=True)
+        check(r.returncode != 0 and 'overlap' in r.stderr, 'overlapping ramps refused')
+
+
 def play_along_test(check):
     """play_along.py on fake 120 BPM stems: right bars, part left out, count-in, past the end."""
     import struct
@@ -588,6 +615,7 @@ def main():
     stem_test(check)
     pad_test(check)
     mpc_pattern_test(check)
+    cc_ramp_test(check)
     play_along_test(check)
     play_along_follow_test(check)
     midi_play_test(check)
