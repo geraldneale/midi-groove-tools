@@ -33,7 +33,7 @@ Commands go in `~/.local/bin`; everything else lives in `~/.local/share/midi-gro
 | `midi-forward [SRC] [DST] [--sync-only]` | Pass MIDI from one port to another, e.g. a drum machine's clock to a synth through the laptop. No arguments lists ports. |
 | `beatmap SONG.wav --bpm N` | Find the beats in a song: steady or drifting, and for a steady song the Logic tempo and region position. `--stretch` writes a steady version (needs `rubberband`). |
 | `midi-align MIDI WAV --start "BAR BEAT DIV TICK"` | Move audio-to-MIDI notes onto their attacks in the stem; add notes the conversion missed. |
-| `midi-clean MIDI [--no-offset --fix-late-lows --fix-outliers 0.25]` | Clean converted MIDI, keep the human feel, report bars to check. |
+| `midi-clean MIDI [--no-offset --fix-late-lows --fix-outliers 0.25 --gate 55]` | Clean converted MIDI, keep the human feel, report bars to check; `--gate` shortens notes so a 303-style bass strikes each one instead of sliding. |
 | `midi-dump MIDI [--bars 41-44] [--grid]` | Show a .mid file bar by bar, or as a 1 e + a grid. |
 | `midi-monitor [--grid] [--hex]` | Live colored MIDI monitor; `--grid` prints each bar on a 1 e + a grid. |
 | `midi-clock-check [PORT] [--seconds 60] [--csv FILE]` | Measure how steady a MIDI clock is: tempo, tick jitter (sd, 95th percentile, worst), missing and doubled ticks, and a verdict (`--threshold`, default 1 ms). `--replay FILE` re-analyzes a saved run. |

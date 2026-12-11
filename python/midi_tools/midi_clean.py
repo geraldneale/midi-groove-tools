@@ -14,11 +14,12 @@ Usage:
   python3 midi_clean.py in.mid --drop-short --report report.txt
   python3 midi_clean.py in.mid --strength 100 --fix-late-lows   # synth bass from Flex Pitch
   python3 midi_clean.py in.mid --no-offset --fix-late-lows --fix-outliers 0.25   # keep feel, fix stragglers
+  python3 midi_clean.py in.mid --strength 100 --gate 55   # tight gallop on a 303-style bass (no slides)
 
 Bar numbers match Logic (first bar of the file = bar 1).
 Note names use Logic's convention (middle C = C3).
 """
-import argparse, struct, statistics, sys
+import argparse, bisect, struct, statistics, sys
 from collections import Counter, defaultdict
 
 NAMES = 'C C# D D# E F F# G G# A A# B'.split()
@@ -157,6 +158,9 @@ def main():
     ap.add_argument('--fix-outliers', type=float, metavar='F',
                     help='move only notes more than F of a step off the grid (e.g. 0.25) to the typical feel of their position')
     ap.add_argument('--drop-short', action='store_true', help='delete fragments shorter than 1/3 of a grid step')
+    ap.add_argument('--gate', type=float, metavar='PCT',
+                    help='end every note PCT%% of the way to the next note (any pitch), so a 303-style bass '
+                         'strikes each note instead of sliding; e.g. 55. Never lengthens a note')
     ap.add_argument('--report', help='also write the report to this text file')
     a = ap.parse_args()
 
@@ -282,6 +286,29 @@ def main():
             if x['end'] > y['start']:
                 x['end'] = max(y['start'] - 1, x['start'] + 1); trimmed += 1
     say(f'Removed {len(dups)} duplicate notes, trimmed {trimmed} overlapping notes. Notes out: {len(notes)}')
+
+    # gate: end every note part of the way to the next note on its channel (any pitch),
+    # so each note is struck fresh. On a 303-style bass a note that runs into the next
+    # one, or ends exactly where it starts, slides instead. Never lengthens a note, so
+    # a note before a rest keeps its own length.
+    if a.gate is not None:
+        if not 1 <= a.gate <= 100:
+            sys.exit('--gate must be 1 to 100 (percent of the way to the next note)')
+        onsets = defaultdict(list)
+        for n in notes:
+            onsets[n['ch']].append(n['start'])
+        for v in onsets.values():
+            v.sort()
+        gated = 0
+        for n in notes:
+            v = onsets[n['ch']]
+            i = bisect.bisect_right(v, n['start'])
+            if i == len(v):
+                continue
+            end = n['start'] + max(1, round((v[i] - n['start']) * a.gate / 100))
+            if end < n['end']:
+                n['end'] = end; gated += 1
+        say(f'Gate {a.gate:g}%: shortened {gated} notes to end {a.gate:g}% of the way to the next note')
 
     # bars and patterns
     bars = defaultdict(list)

@@ -573,6 +573,30 @@ def midi_play_test(check):
         check(abs(bpm3 - 100) < 1e-6 and abs(first3 - 0.6) < 1e-6, '--from 3: starts after the tempo change, first note one beat in at 100 BPM')
 
 
+def gate_test(check):
+    """midi_clean --gate: the Hung Up gallop with lows 2 steps long that touch the next note."""
+    print('midi_clean --gate on a gallop whose notes touch (303 slides)')
+    q = TPB // 4
+    notes = []
+    for bar in range(2):
+        for st, p in PAT:
+            ln = 2 * q if p < 36 else q                      # each note ends exactly where the next starts
+            notes.append({'start': (bar * 16 + st) * q, 'end': (bar * 16 + st) * q + ln, 'pitch': p, 'vel': 100, 'ch': 0})
+    notes.append({'start': 32 * q, 'end': 32 * q + 3 * q, 'pitch': 26, 'vel': 100, 'ch': 0})   # last note, before nothing
+    with tempfile.TemporaryDirectory() as d:
+        write_midi(os.path.join(d, 'g.mid'), TPB, notes, [(0, 0x51, (60_000_000 // BPM).to_bytes(3, 'big'))], [])
+        run(d, os.path.join(HERE, 'midi_clean.py'), 'g.mid', '--gate', '55', '-o', 'g55.mid')
+        _, out, _, _ = read_midi(os.path.join(d, 'g55.mid'))
+    out.sort(key=lambda n: n['start'])
+    lows = {n['end'] - n['start'] for n in out[:-1] if n['pitch'] < 36}
+    highs = {n['end'] - n['start'] for n in out[:-1] if n['pitch'] >= 36}
+    check(lows == {round(2 * q * 0.55)}, f'low notes end 55% of the way to the next note ({sorted(lows)} ticks, {round(2 * q * 0.55)} wanted)')
+    check(highs == {round(q * 0.55)}, f'octave notes end 55% of the way to the next note ({sorted(highs)} ticks, {round(q * 0.55)} wanted)')
+    gaps = [b['start'] - a['end'] for a, b in zip(out, out[1:])]
+    check(min(gaps) > 0, f'every note ends before the next starts (smallest gap {min(gaps)} ticks)')
+    check(out[-1]['end'] - out[-1]['start'] == 3 * q, 'last note keeps its own length (gate never lengthens)')
+
+
 def main():
     ok = True
     def check(cond, msg):
@@ -619,6 +643,7 @@ def main():
     play_along_test(check)
     play_along_follow_test(check)
     midi_play_test(check)
+    gate_test(check)
     print('all good' if ok else 'SOMETHING BROKE')
     sys.exit(0 if ok else 1)
 
