@@ -308,6 +308,48 @@ def clock_test(check):
         check('sd above 0.1 ms' in r.stdout, '--threshold 0.1 makes the same run fail')
 
 
+def wav_compat_test(check):
+    """wav_compat.open_read and beatmap.read_wav on extensible WAVs, the header Logic and
+    afconvert write, which Python 3.9's wave module refuses ("unknown format: 65534")."""
+    import struct, wave
+    from wav_compat import open_read
+    from beatmap import read_wav
+    def save(path, samples, bits, sub=1, extensible=True):
+        ch, sr, block = 2, 44100, 2 * bits // 8
+        if extensible:
+            fmt = struct.pack('<HHIIHHHHI', 0xFFFE, ch, sr, sr * block, block, bits, 22, bits, 3) + \
+                  struct.pack('<H', sub) + bytes(14)
+        else:
+            fmt = struct.pack('<HHIIHH', 1, ch, sr, sr * block, block, bits)
+        v = np.round(samples * (2 ** (bits - 1) - 1)).astype('<i4')
+        st = np.repeat(v, 2)
+        data = (st.astype('<i2').tobytes() if bits == 16 else
+                np.stack([st & 255, st >> 8 & 255, st >> 16 & 255], -1).astype(np.uint8).tobytes())
+        body = b'WAVE' + b'LIST' + struct.pack('<I', 4) + b'INFO' + b'fmt ' + struct.pack('<I', len(fmt)) + fmt + \
+               b'data' + struct.pack('<I', len(data)) + data
+        with open(path, 'wb') as f:
+            f.write(b'RIFF' + struct.pack('<I', len(body)) + body)
+    print('wav_compat on extensible WAV headers (Logic, afconvert)')
+    x = np.sin(np.arange(4410) * 0.05) * 0.5
+    with tempfile.TemporaryDirectory() as d:
+        for bits in (16, 24):
+            ext, plain = os.path.join(d, f'ext{bits}.wav'), os.path.join(d, f'plain{bits}.wav')
+            save(ext, x, bits)
+            save(plain, x, bits, extensible=False)
+            with open_read(ext) as w:
+                ok = (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()) == (2, bits // 8, 44100, 4410)
+            a, b = read_wav(ext), read_wav(plain)
+            check(ok and a[0] == b[0] and np.array_equal(a[5], b[5]),
+                  f'{bits}-bit extensible file reads the same as a plain one')
+        f = os.path.join(d, 'float.wav')
+        save(f, x, 24, sub=3)
+        try:
+            open_read(f)
+            check(False, '32-bit float file gets a plain message')
+        except wave.Error as e:
+            check('float' in str(e), '32-bit float file gets a plain message, not a crash')
+
+
 def stem_test(check):
     """stem_check.py on fake Logic stems: 24-bit extensible headers with a bext chunk,
     then one stem a few frames long and one at the wrong sample rate."""
@@ -636,6 +678,7 @@ def main():
     hits_test(check)
     kick_test(check)
     clock_test(check)
+    wav_compat_test(check)
     stem_test(check)
     pad_test(check)
     mpc_pattern_test(check)

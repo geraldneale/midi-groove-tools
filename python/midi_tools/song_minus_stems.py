@@ -16,11 +16,14 @@ times into bar numbers.
 import argparse, os, sys, wave
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from wav_compat import open_read
+
 
 def read(path):
     """float32 array (frames, channels) and the sample rate."""
     try:
-        w = wave.open(path, 'rb')
+        w = open_read(path)
     except wave.Error as e:
         sys.exit(f'{path}: {e}. Convert it first: afconvert -f WAVE -d LEI24 "{path}" out.wav')
     with w:

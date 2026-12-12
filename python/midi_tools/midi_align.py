@@ -20,11 +20,12 @@ import argparse, os, statistics, sys, wave
 from collections import defaultdict
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from wav_compat import open_read
 from midi_clean import read_midi, write_midi, tempo_and_meter
 
 
 def load_wav(path):
-    with wave.open(path, 'rb') as w:
+    with open_read(path) as w:
         ch, width, sr, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
         raw = w.readframes(n)
     if width == 3:  # 24-bit: pad to 32-bit

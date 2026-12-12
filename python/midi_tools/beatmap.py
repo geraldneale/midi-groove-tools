@@ -21,6 +21,9 @@ Input must be WAV. From an m4a on the Mac: afconvert -f WAVE -d LEI24 song.m4a s
 import argparse, os, shutil, statistics, subprocess, sys, tempfile, wave
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from wav_compat import open_read
+
 HOP = 256
 
 
@@ -28,7 +31,7 @@ HOP = 256
 
 def read_wav(path):
     """(raw bytes, channels, sample width, rate, frames) exactly as stored, plus mono float."""
-    with wave.open(path, 'rb') as w:
+    with open_read(path) as w:
         ch, width, sr, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
         raw = w.readframes(n)
     if width == 3:

@@ -18,6 +18,7 @@ import argparse, os, sys, wave
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from wav_compat import open_read
 from midi_clean import write_midi
 
 MIN_GAP = {'kick': 0.08}   # s: a kick's boom swells again about 30 ms after its click
@@ -31,7 +32,7 @@ NOTES = {'kick': 36, 'snare': 38, 'hat': 42}     # General MIDI; MPC pads A01 et
 
 def read_mono(path):
     try:
-        w = wave.open(path, 'rb')
+        w = open_read(path)
     except wave.Error as e:
         sys.exit(f'{path}: {e}. Convert it first: afconvert -f WAVE -d LEI24 "{path}" out.wav')
     with w:
