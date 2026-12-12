@@ -5,6 +5,8 @@
                                                         # and for a steady song the Logic tempo and region position
   python3 beatmap.py song.wav --bpm 111 --stretch       # write song_111bpm.wav, steady at 111
   python3 beatmap.py song_111bpm.wav --bpm 111 --check  # prove the result is on the grid
+  python3 beatmap.py guitar.wav --bpm 111 --stretch --beats-from drums.wav
+                                                        # stretch a stem using the beats in the drums stem
 
 The stretched file has a 2-bar lead-in: import it at bar 1 in Logic, Smart Tempo Off,
 and the song's first beat lands on bar 3. --lead-bars changes that.
@@ -12,6 +14,12 @@ and the song's first beat lands on bar 3. --lead-bars changes that.
 Beats are found from the audio itself (no Logic Smart Tempo). --bpm is a hint, so the
 tracker doesn't lock onto half or double time. If the first detected beat isn't the
 real first downbeat, give it with --first (seconds into the file).
+
+When the full mix confuses the beat finder (a break with no kick, loud guitars), split the
+song into stems first and use --beats-from drums.wav: the beats are found in the drums and
+used for whichever file you stretch. Stretch every stem with the same --beats-from file and
+they all get exactly the same timing, so they stay together. The stems must come from one
+export (same start, same sample rate).
 
 Needs numpy, and the rubberband command line tool for --stretch:
   Mac:   brew install rubberband
@@ -210,11 +218,23 @@ def main():
     ap.add_argument('--first', type=float, help='time in seconds of the first downbeat, if the tracker picks the wrong one')
     ap.add_argument('--lead-bars', type=int, default=2, help='bars of lead-in before the first beat in the output (default 2)')
     ap.add_argument('--low', action='store_true', help='follow only the low end (below 200 Hz); try it if beats come out wrong')
+    ap.add_argument('--beats-from', metavar='WAV', help='find the beats in this file (a drums stem from the same export) '
+                    'and use them for the file you report on or stretch')
     ap.add_argument('-o', '--out', help='output file for --stretch')
     a = ap.parse_args()
 
     raw, ch, width, sr, n, x = read_wav(a.wav)
-    found = find_beats(x, sr, a.bpm, a.low, a.first)
+    if a.beats_from:
+        bsr, bn, bx = read_wav(a.beats_from)[3:]
+        if bsr != sr:
+            sys.exit(f'{a.beats_from} is {bsr} Hz but {a.wav} is {sr} Hz. Use stems from the same export.')
+        if abs(bn - n) > 0.05 * sr:
+            print(f'Note: {a.beats_from} and {a.wav} differ in length by {abs(bn - n) / sr:.2f} s. '
+                  'That is fine if both start at the same moment (same export); if not, the beats will be off.')
+        print(f'Beats taken from {a.beats_from}')
+        found = find_beats(bx, sr, a.bpm, a.low, a.first)
+    else:
+        found = find_beats(x, sr, a.bpm, a.low, a.first)
     if len(found) < 8:
         sys.exit('found too few beats; check --bpm')
     beats = found

@@ -106,6 +106,57 @@ def beat_test(check):
             print('  skip rubberband not installed, stretch not tested')
 
 
+def beats_from_test(check):
+    """beatmap --beats-from: a guitar stem with loud off-beat strums and no kick takes its beats
+    from the drums stem of the same export, so every stem gets the same time map."""
+    import shutil
+    rng = np.random.default_rng(11)
+    sr, nb = 44100, 128
+    bpm = np.linspace(127.5, 125.0, nb) + 0.8 * np.sin(np.arange(nb) / 7)
+    truth = 0.9 + np.concatenate([[0], np.cumsum(60 / bpm[:-1])])
+    n = int((truth[-1] + 2) * sr)
+    tt = np.arange(int(0.3 * sr)) / sr
+    kick = np.sin(2 * np.pi * (50 + 80 * np.exp(-tt * 30)) * tt) * np.exp(-tt * 9)
+    strum = rng.normal(size=len(tt)) * np.exp(-tt * 15)
+    drums, gtr = np.zeros(n), np.zeros(n)
+    def add(x, t, s, g):
+        i = int(t * sr); x[i:i + len(s)] += g * s[:n - i]
+    for i, b in enumerate(truth):
+        add(drums, b + rng.normal(0, 0.003), kick, 0.9)
+        add(gtr, b + 30 / bpm[i], strum, 0.8)              # strums on the "and", nothing on the beat
+    with tempfile.TemporaryDirectory() as d:
+        for name, x in (('drums.wav', drums), ('gtr.wav', gtr)):
+            x = x + 0.003 * rng.normal(size=n)
+            with wave.open(os.path.join(d, name), 'wb') as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+                w.writeframes((x / np.abs(x).max() / 1.1 * 32767).astype('<i2').tobytes())
+        with wave.open(os.path.join(d, 'other_rate.wav'), 'wb') as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000)
+            w.writeframes(bytes(2 * 48000 * 5))
+        bm = os.path.join(HERE, 'beatmap.py')
+        print('beatmap --beats-from on a guitar stem that strums on the off-beats')
+        own = run(d, bm, 'drums.wav', '--bpm', '126.2', '--check').splitlines()
+        lent = run(d, bm, 'gtr.wav', '--bpm', '126.2', '--check', '--beats-from', 'drums.wav').splitlines()
+        check(lent[0] == 'Beats taken from drums.wav', 'says where the beats came from')
+        check(own[1:] == [l.replace('gtr.wav', 'drums.wav') for l in lent[2:]] and len(lent) > 2,
+              'guitar gets exactly the drums\' beats (same check numbers)')
+        r = subprocess.run([sys.executable, bm, 'gtr.wav', '--bpm', '126.2', '--beats-from', 'other_rate.wav'],
+                           cwd=d, capture_output=True, text=True)
+        check(r.returncode != 0 and 'same export' in r.stderr, 'a stem at another sample rate is refused with a plain message')
+        if shutil.which('rubberband'):
+            from beatmap import read_wav, find_beats
+            run(d, bm, 'drums.wav', '--bpm', '126.2', '--stretch', '--beats-from', 'drums.wav')
+            run(d, bm, 'gtr.wav', '--bpm', '126.2', '--stretch', '--beats-from', 'drums.wav')
+            dr, gt = read_wav(os.path.join(d, 'drums_126.2bpm.wav')), read_wav(os.path.join(d, 'gtr_126.2bpm.wav'))
+            check(abs(dr[4] - gt[4]) <= 2, f'stretched stems the same length ({dr[4]} and {gt[4]} frames)')
+            b2 = find_beats(dr[5], sr, 126.2)
+            T = 60 / 126.2
+            dev = np.abs(b2 - (8 * T + np.arange(len(b2)) * T)) * 1000
+            check(np.median(dev) < 8, f'stretched drums on the 126.2 grid: median {np.median(dev):.1f} ms off')
+        else:
+            print('  skip rubberband not installed, --beats-from stretch not tested')
+
+
 def break_test(check):
     """beatmap on a steady 92 BPM song with an 8 bar break: no kick, loud off-beat hats over soft on-beat ones.
     The tracker must not slide onto the off-beats there (Lebanese Blonde did)."""
@@ -673,6 +724,7 @@ def main():
         check(not dup, f'no doubled notes (found {len(dup)})')
     beat_test(check)
     anchor_test(check)
+    beats_from_test(check)
     break_test(check)
     minus_test(check)
     hits_test(check)
